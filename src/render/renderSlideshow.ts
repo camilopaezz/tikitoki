@@ -1,7 +1,7 @@
 import { createLogger } from '../util/logger.js';
 import { mapLimit } from '../util/mapLimit.js';
 import { perJobDir } from '../util/tmp.js';
-import { computeBitrateBudget } from './bitrate.js';
+import { computeBitrateBudget, WHATSAPP_PASSTHROUGH_VIDEO_BITRATE } from './bitrate.js';
 import { pickCanvas, type Slide } from './canvas.js';
 import { twoPassEncode } from './encode.js';
 import { buildFiltergraph } from './filtergraph.js';
@@ -53,6 +53,9 @@ export async function renderSlideshow(
     timing.totalDuration,
     canvas.width,
     canvas.height,
+    // Slideshows are mostly stills: cheap to encode, and kept under WhatsApp's
+    // pass-through limit so forwards are not re-encoded (see bitrate.ts).
+    WHATSAPP_PASSTHROUGH_VIDEO_BITRATE,
   );
 
   let finalCanvas = canvas;

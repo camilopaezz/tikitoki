@@ -3,7 +3,7 @@ import type { XPostAssets } from '../../fetch/downloadXAssets.js';
 import { runFfmpeg } from '../../process/ffmpeg.js';
 import { createLogger } from '../../util/logger.js';
 import { createStopwatch } from '../../util/stopwatch.js';
-import { computeBitrateBudget } from '../bitrate.js';
+import { computeBitrateBudget, WHATSAPP_PASSTHROUGH_VIDEO_BITRATE } from '../bitrate.js';
 import { buildChromeHtml } from './chromeHtml.js';
 import { buildXOverlayFiltergraph, XRENDER_FPS } from './filtergraph.js';
 import { layoutXPost, XRENDER_MAX_HEIGHT } from './layout.js';
@@ -11,14 +11,8 @@ import { measureChromePng } from './measureChrome.js';
 import { screenshotChrome } from './screenshotChrome.js';
 import type { XPostLayout } from './types.js';
 
-/**
- * Video bitrate cap for X renders. WhatsApp forwards a video untouched only
- * while its total bitrate stays low (a 1.34 Mbps card arrived bit-exact and
- * crisp; ~2 Mbps and up got re-encoded on the phone, which smears the text
- * and, without HD, halves the resolution). 1.1 Mbps video + 128 kbps audio
- * lands at ~1.25 Mbps with container overhead, leaving margin.
- */
-export const XRENDER_MAX_VIDEO_BITRATE = 1_100_000;
+/** X renders stay under WhatsApp's pass-through limit (see bitrate.ts). */
+export const XRENDER_MAX_VIDEO_BITRATE = WHATSAPP_PASSTHROUGH_VIDEO_BITRATE;
 
 /**
  * Low bitrate needs a better encoder: medium 2-pass beat veryfast 2-pass by
