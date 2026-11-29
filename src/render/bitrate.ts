@@ -20,6 +20,16 @@ const FPS = 30;
 // Cap so we don't ship fat files that re-compress worse on WhatsApp/forwards.
 export const MAX_VIDEO_BITRATE = 4_000_000; // 4 Mbps — solid 720p phone quality
 
+/**
+ * Video cap for renders people forward to WhatsApp. WhatsApp sends a video
+ * untouched only while its total bitrate stays low (1.34 Mbps cards arrived
+ * bit-exact, 10–87 s; ~2 Mbps and up were re-encoded on the phone, smearing
+ * text and, without HD, halving resolution). 1.1 Mbps video + 128 kbps audio
+ * is ~1.25 Mbps with container overhead. Pair it with two-pass encoding: 1-pass
+ * ABR overshot ~20% on short clips.
+ */
+export const WHATSAPP_PASSTHROUGH_VIDEO_BITRATE = 1_100_000;
+
 export function computeBitrateBudget(
   targetSizeMb: number,
   duration: number,
