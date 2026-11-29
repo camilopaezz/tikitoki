@@ -4,7 +4,7 @@ export interface BitrateBudget {
   audioBitrate: number;
   needsDownscale: boolean;
   /**
-   * True when MAX_VIDEO_BITRATE bound (short clips). Size target has headroom,
+   * True when the max video bitrate bound (short clips). Size target has headroom,
    * so single-pass VBV is safe. False when the size budget binds (long clips) —
    * prefer 2-pass so average bitrate stays honest under Telegram's cap.
    */
@@ -25,6 +25,7 @@ export function computeBitrateBudget(
   duration: number,
   width: number,
   height: number,
+  maxVideoBitrate: number = MAX_VIDEO_BITRATE,
 ): BitrateBudget {
   const targetSizeBytes = targetSizeMb * 1024 * 1024;
   const audioBitrate = 128_000; // 128 kbps AAC
@@ -35,8 +36,8 @@ export function computeBitrateBudget(
   const floorBitrate = pixelsPerFrame * FPS * QUALITY_FLOOR_BITS_PER_PIXEL_PER_FRAME;
   // Downscale only when size pressure is real — not when MAX_VIDEO_BITRATE binds.
   const needsDownscale = sizeBudgetVideo < floorBitrate;
-  const hitMaxBitrate = sizeBudgetVideo > MAX_VIDEO_BITRATE;
-  const videoBitrate = Math.min(sizeBudgetVideo, MAX_VIDEO_BITRATE);
+  const hitMaxBitrate = sizeBudgetVideo > maxVideoBitrate;
+  const videoBitrate = Math.min(sizeBudgetVideo, maxVideoBitrate);
 
   return {
     duration,

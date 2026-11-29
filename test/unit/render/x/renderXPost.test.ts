@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { XPostAssets } from '../../../../src/fetch/downloadXAssets.js';
-import { renderXPost } from '../../../../src/render/x/renderXPost.js';
+import { renderXPost, XRENDER_MAX_VIDEO_BITRATE } from '../../../../src/render/x/renderXPost.js';
 
 const assets: XPostAssets = {
   layoutKind: 'simple_video',
@@ -19,7 +19,7 @@ function lastArgs(runFfmpegFn: ReturnType<typeof vi.fn>): string[] {
 }
 
 describe('renderXPost', () => {
-  it('screenshots, measures hole, then single-pass ffmpeg when max bitrate binds', async () => {
+  it('screenshots, measures hole, then two-pass encodes at the WhatsApp-safe cap', async () => {
     const screenshotFn = vi.fn().mockResolvedValue('/tmp/job/xchrome/chrome.png');
     const measureFn = vi.fn().mockResolvedValue({
       x: 118,
@@ -42,18 +42,21 @@ describe('renderXPost', () => {
 
     expect(result.outputPath).toBe('/tmp/job/xrender.mp4');
     expect(result.timings).toBeDefined();
-    expect(result.timings.encode).toBeTypeOf('number');
+    expect(result.timings.encode_pass2).toBeTypeOf('number');
     expect(screenshotFn).toHaveBeenCalledOnce();
     expect(screenshotFn).toHaveBeenCalledWith(expect.objectContaining({ width: 720, jobId: 'jx' }));
     expect(measureFn).toHaveBeenCalledWith('/tmp/job/xchrome/chrome.png', { jobId: 'jx' });
-    // Short clip → max bitrate binds → single pass
-    expect(runFfmpegFn).toHaveBeenCalledTimes(1);
+    // Always 2-pass so the average bitrate stays under WhatsApp's limit.
+    expect(runFfmpegFn).toHaveBeenCalledTimes(2);
+    const pass1 = runFfmpegFn.mock.calls[0][0] as string[];
+    expect(pass1[pass1.indexOf('-pass') + 1]).toBe('1');
+    expect(pass1).toContain('-an');
 
     const args = lastArgs(runFfmpegFn);
     expect(args).toContain('/tmp/v.mp4');
     expect(args).toContain('/tmp/job/xchrome/chrome.png');
-    expect(args).toContain('veryfast');
-    expect(args).not.toContain('-pass');
+    expect(args).toContain('medium');
+    expect(args[args.indexOf('-pass') + 1]).toBe('2');
     expect(args).toContain('-maxrate');
     expect(args).toContain('-bufsize');
     expect(args).toContain('0:a?');
@@ -66,10 +69,11 @@ describe('renderXPost', () => {
     expect(args.join(' ')).toContain('filter_complex');
     const bIdx = args.indexOf('-b:v');
     expect(bIdx).toBeGreaterThan(-1);
-    expect(Number(args[bIdx + 1])).toBe(4_000_000);
+    expect(Number(args[bIdx + 1])).toBe(XRENDER_MAX_VIDEO_BITRATE);
+    expect(XRENDER_MAX_VIDEO_BITRATE).toBeLessThanOrEqual(1_100_000);
   });
 
-  it('uses two-pass encode when the size budget binds (long clip)', async () => {
+  it('drops below the cap when the size budget binds (very long clip)', async () => {
     const screenshotFn = vi.fn().mockResolvedValue('/tmp/job/xchrome/chrome.png');
     const measureFn = vi.fn().mockResolvedValue({
       x: 118,
@@ -80,12 +84,12 @@ describe('renderXPost', () => {
     });
     const runFfmpegFn = vi.fn().mockResolvedValue({ stdout: '', stderr: '', code: 0 });
 
-    // 45 MB / 180s ≈ 2 Mbps → under 4 Mbps cap → size budget binds
+    // 45 MB / 600s ≈ 0.5 Mbps → under the 1.1 Mbps cap → size budget binds
     await renderXPost({
       jobId: 'jx-long',
       assets: {
         ...assets,
-        primaryVideo: { ...assets.primaryVideo, durationSec: 180 },
+        primaryVideo: { ...assets.primaryVideo, durationSec: 600 },
       },
       jobDir: '/tmp/job',
       targetSizeMb: 45,
@@ -99,12 +103,12 @@ describe('renderXPost', () => {
     const pass2 = runFfmpegFn.mock.calls[1][0] as string[];
     expect(pass1).toContain('-pass');
     expect(pass1).toContain('1');
-    expect(pass1).toContain('veryfast');
+    expect(pass1).toContain('medium');
     expect(pass2).toContain('2');
     expect(pass2).toContain('0:a?');
     expect(pass2).toContain('aac');
     const bIdx = pass2.indexOf('-b:v');
-    expect(Number(pass2[bIdx + 1])).toBeLessThan(4_000_000);
+    expect(Number(pass2[bIdx + 1])).toBeLessThan(XRENDER_MAX_VIDEO_BITRATE);
   });
 
   it('scales the encode canvas when measured chrome is taller than 1280', async () => {

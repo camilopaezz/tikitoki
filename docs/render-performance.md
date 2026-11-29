@@ -79,4 +79,34 @@ CLI on all three layouts.
 ## Not changed on purpose
 
 - Slideshow and oversized-video encodes stay 2-pass `medium` (quality).
-- X encodes keep preset `veryfast` and the existing 1-pass/2-pass split.
+
+## WhatsApp pass-through (follow-up)
+
+X renders looked blurry after forwarding to WhatsApp. Received files showed
+why: WhatsApp re-encodes on the phone (hardware H.264, no B-frames). A 4 Mbps
+card sent with HD came back 720×960 at 1.86 Mbps with smeared text; sent
+without HD it came back **368×384**. Test cards at 1.34 / 1.97 / 2.60 /
+3.85 Mbps total showed only the 1.34 Mbps one arriving crisp — WhatsApp
+forwards low-bitrate files untouched.
+
+So X renders now cap video at **1.1 Mbps** (≈1.25 Mbps total with 128 kbps
+AAC) and always encode **two-pass `medium`** so the average stays reliably
+under the limit. Encoder comparison on a real 720×960 card (30 s):
+
+| Encode | Time | Bitrate | SSIM | Text-area PSNR |
+|---|---:|---:|---:|---:|
+| previous: `veryfast` 1-pass 4 Mbps | 7.8 s | 3.88 M | 0.9829 | 53.9 dB |
+| `veryfast` 2-pass 1.1 M | 13.3 s | 1.10 M | 0.9797 | 45.2 dB |
+| **`medium` 2-pass 1.1 M** (chosen) | 17.7 s | 1.11 M | 0.9804 | 47.2 dB |
+| `slow` 2-pass 1.1 M | 21.7 s | 1.10 M | 0.9805 | 47.6 dB |
+
+Full-pipeline renders with real footage (720×1034 card):
+
+| Clip | Before | After | Output total bitrate |
+|---|---:|---:|---:|
+| 15 s | encode 4.0 s | encode 8.7 s | 3.98 → **1.25 Mbps** |
+| 87 s | encode 18.2 s | encode 43.7 s | 4.09 → **1.24 Mbps** (44.6 → 13.5 MB) |
+
+Trade-off: in Telegram the video area loses ~0.0025 SSIM and encodes ~2.4×
+slower (still faster overall than before the render pass); on WhatsApp the
+file now arrives exactly as rendered instead of re-encoded or halved.
