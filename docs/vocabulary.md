@@ -96,15 +96,17 @@ so searchability stays one-to-one.
   **720** wide and at most **1280** tall (WhatsApp HD video is 720p). Feed
   tokens scale from the 390 CSS-px column so chrome is not a 1080-zoom crop.
   Slideshows always run a
-  **two-pass** H.264 encode. **xrender** uses preset `veryfast` with
-  **single-pass VBV** when the max bitrate binds, and **two-pass** when the
-  size budget binds.
+  **two-pass** H.264 encode. **xrender** caps video at **1.1 Mbps** (the
+  *WhatsApp pass-through* limit) and always encodes two-pass with preset
+  `medium`.
+- **WhatsApp pass-through** — WhatsApp forwards a video byte-for-byte when
+  its total bitrate is low enough (a 1.34 Mbps card arrived untouched; ~2 Mbps
+  and up were re-encoded on the phone, smearing text, and without HD halved
+  to ~368 px wide). xrender output targets ~1.25 Mbps total to stay under it.
 - **Two-pass encode** — ffmpeg `-pass 1` then `-pass 2` at the budgeted
   bitrate. Slideshows and the video transcode fallback always use it.
-  **xrender** uses it only when the size
-  budget binds (long clips); short clips hit the 4 Mbps cap and use single-pass
-  VBV instead (the second pass would mostly burn CPU while size already has
-  headroom).
+  **xrender** always uses it so the average bitrate reliably stays under the
+  WhatsApp pass-through limit (1-pass ABR overshot ~20% on short clips).
 - **720p downscale retry** — if the budget at full resolution would drop
   below a quality floor, re-encode downscaled to 1280x720 (preserving aspect)
   to stay under the cap.
