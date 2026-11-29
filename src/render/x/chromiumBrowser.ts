@@ -343,8 +343,10 @@ async function acquire(bin: string, args: readonly string[]): Promise<CdpBrowser
       throw err;
     }
     if (browser.alive) return browser;
-    // Crashed or timed out since launch: drop it and start a fresh one.
+    // Crashed or timed out since launch: drop it (removing its profile dir)
+    // and start a fresh one.
     if (shared === pending) shared = undefined;
+    void browser.close();
   }
 }
 
