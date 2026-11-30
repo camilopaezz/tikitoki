@@ -3,14 +3,23 @@ import type { XPostAssets } from '../../fetch/downloadXAssets.js';
 import { runFfmpeg } from '../../process/ffmpeg.js';
 import { createLogger } from '../../util/logger.js';
 import { createStopwatch } from '../../util/stopwatch.js';
-import { computeBitrateBudget } from '../bitrate.js';
-import { DEFAULT_X264_PRESET } from '../x264.js';
+import { computeBitrateBudget, WHATSAPP_PASSTHROUGH_VIDEO_BITRATE } from '../bitrate.js';
+import { QUALITY_X264_PRESET } from '../x264.js';
 import { buildChromeHtml } from './chromeHtml.js';
 import { buildXOverlayFiltergraph, XRENDER_FPS } from './filtergraph.js';
 import { layoutXPost, XRENDER_MAX_HEIGHT } from './layout.js';
 import { measureChromePng } from './measureChrome.js';
 import { screenshotChrome } from './screenshotChrome.js';
 import type { XPostLayout } from './types.js';
+
+/** X renders stay under WhatsApp's pass-through limit (see bitrate.ts). */
+export const XRENDER_MAX_VIDEO_BITRATE = WHATSAPP_PASSTHROUGH_VIDEO_BITRATE;
+
+/**
+ * Low bitrate needs a better encoder: medium 2-pass beat veryfast 2-pass by
+ * ~2 dB on the text area at 1.1 Mbps; slow added only ~0.4 dB more.
+ */
+const XRENDER_PRESET = QUALITY_X264_PRESET;
 
 export interface RenderXPostOptions {
   jobId: string;
@@ -36,9 +45,9 @@ export interface RenderXPostResult {
  * Text wrap is owned by Chromium. We never place the media hole from a
  * chars-per-line estimate (that caused empty gaps / clipped captions).
  *
- * Encode: single-pass VBV when the 4 Mbps cap binds (short clips — size has
- * headroom). Two-pass when the Telegram size budget binds (long clips) so
- * average bitrate stays honest. Canvas is 720-wide (WhatsApp HD). If the
+ * Encode: always two-pass at ≤ XRENDER_MAX_VIDEO_BITRATE so the average
+ * bitrate reliably stays under WhatsApp's pass-through limit (1-pass ABR
+ * overshot by ~20% on short clips). Canvas is 720-wide (WhatsApp HD). If the
  * measured card is still taller than 1280 (10-line chrome + quote), scale
  * the composited frame so the long edge fits; there is no bitrate-driven
  * downscale.
@@ -95,6 +104,7 @@ export async function renderXPost(opts: RenderXPostOptions): Promise<RenderXPost
     duration,
     canvas.width,
     canvas.height,
+    XRENDER_MAX_VIDEO_BITRATE,
   );
   sw.lap('budget');
 
@@ -108,7 +118,7 @@ export async function renderXPost(opts: RenderXPostOptions): Promise<RenderXPost
     '-c:v',
     'libx264',
     '-preset',
-    DEFAULT_X264_PRESET,
+    XRENDER_PRESET,
     '-b:v',
     String(budget.videoBitrate),
     '-maxrate',
@@ -123,88 +133,59 @@ export async function renderXPost(opts: RenderXPostOptions): Promise<RenderXPost
     '+faststart',
   ];
 
-  // Short clips: MAX bitrate binds → size has headroom → single-pass is fine.
-  // Long clips: size budget binds → 2-pass keeps average bitrate under the cap.
-  const twoPass = !budget.hitMaxBitrate;
   log.info(
     `xrender encode start bitrate=${budget.videoBitrate} canvas=${canvas.width}x${canvas.height} ` +
-      `duration=${duration}s preset=${DEFAULT_X264_PRESET} pass=${twoPass ? 2 : 1}` +
+      `duration=${duration}s preset=${XRENDER_PRESET} pass=2` +
       `${budget.hitMaxBitrate ? ' (max bitrate)' : ' (size budget)'}`,
   );
 
-  if (twoPass) {
-    const passlog = join(opts.jobDir, 'xpasslog');
-    await runFfmpegFn(
-      [
-        ...commonIn,
-        '-filter_complex',
-        filterComplex,
-        '-map',
-        '[out]',
-        '-an',
-        ...videoCodec,
-        '-pass',
-        '1',
-        '-passlogfile',
-        passlog,
-        '-f',
-        'null',
-        '/dev/null',
-      ],
-      { jobId: opts.jobId },
-    );
-    log.debug(`xrender timed encode_pass1=${sw.lap('encode_pass1')}ms`);
+  const passlog = join(opts.jobDir, 'xpasslog');
+  await runFfmpegFn(
+    [
+      ...commonIn,
+      '-filter_complex',
+      filterComplex,
+      '-map',
+      '[out]',
+      '-an',
+      ...videoCodec,
+      '-pass',
+      '1',
+      '-passlogfile',
+      passlog,
+      '-f',
+      'null',
+      '/dev/null',
+    ],
+    { jobId: opts.jobId },
+  );
+  log.debug(`xrender timed encode_pass1=${sw.lap('encode_pass1')}ms`);
 
-    await runFfmpegFn(
-      [
-        ...commonIn,
-        '-filter_complex',
-        filterComplex,
-        '-map',
-        '[out]',
-        '-map',
-        '0:a?',
-        ...videoCodec,
-        '-c:a',
-        'aac',
-        '-b:a',
-        String(budget.audioBitrate),
-        '-shortest',
-        '-pass',
-        '2',
-        '-passlogfile',
-        passlog,
-        '-y',
-        outputPath,
-      ],
-      { jobId: opts.jobId },
-    );
-    log.debug(
-      `xrender timed encode_pass2=${sw.lap('encode_pass2')}ms total_render=${sw.total()}ms`,
-    );
-  } else {
-    await runFfmpegFn(
-      [
-        ...commonIn,
-        '-filter_complex',
-        filterComplex,
-        '-map',
-        '[out]',
-        '-map',
-        '0:a?',
-        ...videoCodec,
-        '-c:a',
-        'aac',
-        '-b:a',
-        String(budget.audioBitrate),
-        '-shortest',
-        '-y',
-        outputPath,
-      ],
-      { jobId: opts.jobId },
-    );
-    log.debug(`xrender timed encode=${sw.lap('encode')}ms total_render=${sw.total()}ms`);
-  }
+  await runFfmpegFn(
+    [
+      ...commonIn,
+      '-filter_complex',
+      filterComplex,
+      '-map',
+      '[out]',
+      '-map',
+      '0:a?',
+      ...videoCodec,
+      '-c:a',
+      'aac',
+      '-b:a',
+      String(budget.audioBitrate),
+      '-shortest',
+      '-pass',
+      '2',
+      '-passlogfile',
+      passlog,
+      '-y',
+      outputPath,
+    ],
+    { jobId: opts.jobId },
+  );
+  log.debug(`xrender timed encode_pass2=${sw.lap('encode_pass2')}ms total_render=${sw.total()}ms`);
 
   return { outputPath, timings: { ...sw.marks(), total: sw.total() } };
 }

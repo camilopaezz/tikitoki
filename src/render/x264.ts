@@ -8,6 +8,7 @@ export const DEFAULT_X264_PRESET = 'veryfast';
 
 /**
  * Two-pass encodes that must fit a file-size budget, where quality per byte
- * matters more than speed (slideshows, oversized-video compression).
+ * matters more than speed (slideshows, oversized-video compression, X feed
+ * cards at the WhatsApp pass-through bitrate).
  */
 export const QUALITY_X264_PRESET = 'medium';
