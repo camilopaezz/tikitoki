@@ -32,6 +32,12 @@ export interface XQuoteLocal {
   author: XAuthorLocal;
   text: XPostChrome['outer']['text'];
   images: XImageLocal[];
+  /**
+   * Quoted tweet has its own video that does **not** play in the export
+   * (`video_quotes`). Rendered as a static poster thumb with a play badge,
+   * like the X feed. `path` is unset when the poster download failed.
+   */
+  video?: { posterPath?: string };
   statusId?: string;
 }
 
@@ -157,6 +163,22 @@ export async function downloadXAssets(opts: DownloadXAssetsOptions): Promise<XPo
       }
     }
 
+    // Quote video that won't play (outer video plays) → static poster thumb.
+    let video: XQuoteLocal['video'];
+    if (q.video && opts.chrome.layoutKind !== 'quote_of_video') {
+      video = {};
+      const posterUrl = q.video.posterUrl;
+      if (posterUrl) {
+        const dest = join(chromeDir, `quote_poster${extensionFromUrl(posterUrl) || '.jpg'}`);
+        try {
+          await downloadFileFn(posterUrl, dest);
+          video.posterPath = dest;
+        } catch (err) {
+          log.warn(`Quote video poster download failed: ${(err as Error).message}`);
+        }
+      }
+    }
+
     quote = {
       author: {
         name: q.author.name,
@@ -166,6 +188,7 @@ export async function downloadXAssets(opts: DownloadXAssetsOptions): Promise<XPo
       },
       text: q.text,
       images,
+      video,
       statusId: q.statusId,
     };
   }

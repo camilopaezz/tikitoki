@@ -130,6 +130,33 @@ describe('downloadXAssets', () => {
     expect(assets.quote?.images[0].path).toMatch(/quote_img_00/);
   });
 
+  it('downloads the poster of a quoted video that does not play', async () => {
+    const downloadVideoFn = vi.fn().mockResolvedValue('/tmp/job/out.mp4');
+    const downloadFileFn = vi.fn().mockResolvedValue(undefined);
+    const probeVideoFn = vi.fn().mockResolvedValue({ width: 100, height: 100, durationSec: 3 });
+
+    const assets = await downloadXAssets({
+      chrome: baseChrome({
+        layoutKind: 'video_quotes',
+        quote: {
+          author: { name: 'Q', handle: 'q', verified: false },
+          text: { text: 'v', displayText: 'v' },
+          images: [],
+          video: { url: 'https://video.twimg.com/q.mp4', posterUrl: 'https://pbs.twimg.com/p.jpg' },
+          statusId: '2',
+        },
+      }),
+      outDir: '/tmp/job',
+      downloadVideoFn,
+      downloadFileFn,
+      probeVideoFn,
+    });
+
+    expect(downloadVideoFn).toHaveBeenCalledTimes(1);
+    expect(downloadFileFn).toHaveBeenCalledWith('https://pbs.twimg.com/p.jpg', expect.any(String));
+    expect(assets.quote?.video?.posterPath).toMatch(/quote_poster\.jpg$/);
+  });
+
   it('falls back to syndication dims when probe fails', async () => {
     const downloadVideoFn = vi.fn().mockResolvedValue('/tmp/job/out.mp4');
     const downloadFileFn = vi.fn().mockResolvedValue(undefined);
