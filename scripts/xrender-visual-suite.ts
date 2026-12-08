@@ -23,11 +23,18 @@ import { createPipeline } from '../src/pipeline.js';
 import { runProcess } from '../src/process/run.js';
 import { rmJobDir } from '../src/util/tmp.js';
 
-/** Default cases — edit this list to grow the visual suite. */
+/**
+ * Default cases, one per post shape — edit this list to grow the visual suite.
+ * Still missing: quote_of_video (video inside the quote) and a quoted GIF.
+ */
 const DEFAULT_URLS = [
-  'https://x.com/i/status/2084813099152904590',
-  'https://x.com/i/status/2084517746251841592',
-  'https://x.com/i/status/2085109790166950362',
+  'https://x.com/i/status/2085109790166950362', // simple_video
+  'https://x.com/i/status/2084517746251841592', // simple_video
+  'https://x.com/i/status/2084391060336259405', // video_quotes: short text-only quote
+  'https://x.com/i/status/2085005531727671362', // video_quotes: long text-only quote
+  'https://x.com/i/status/2091577686313341215', // video_quotes: single-photo quote
+  'https://x.com/i/status/2084813099152904590', // video_quotes: two-photo quote
+  'https://x.com/i/status/2130003374531924196', // video_quotes: quoted video (poster thumb)
 ];
 
 interface CaseResult {

@@ -59,7 +59,11 @@ const QUOTE_BORDER = tok(1);
 const BADGE = tok(15);
 const QUOTE_IMG_GAP = tok(2);
 /** X feed quote thumb is always 4 text lines (80 @390). */
-const QUOTE_SINGLE_IMG = 4 * LINE_HEIGHT;
+const QUOTE_COMPACT_LINES = 4;
+const QUOTE_SINGLE_IMG = QUOTE_COMPACT_LINES * LINE_HEIGHT;
+/** Play badge on a compact quoted-video thumb (~32 CSS px @390). */
+const QUOTE_PLAY = tok(32);
+const QUOTE_PLAY_BORDER = tok(1.5);
 /**
  * Max media-box height as a multiple of content width. Tall videos are
  * **contained** into this box (full frame visible) — width shrinks so aspect
@@ -164,9 +168,11 @@ export function layoutXPost(assets: XPostAssets): XPostLayout {
   let mediaTop = afterHeader;
 
   if (assets.quote) {
-    const qTextH = assets.quote.text.displayText ? 3 * QUOTE_TEXT_LINE : 0;
+    // A quoted video that doesn't play renders as one compact poster thumb.
+    const nImgs = videoInsideQuote ? 0 : assets.quote.video ? 1 : assets.quote.images.length;
+    const qLines = nImgs === 1 ? QUOTE_COMPACT_LINES : 3;
+    const qTextH = assets.quote.text.displayText ? qLines * QUOTE_TEXT_LINE : 0;
     const qHeader = Math.max(QUOTE_AVATAR, QUOTE_NAME_LINE);
-    const nImgs = videoInsideQuote ? 0 : assets.quote.images.length;
     const imgBand = quoteImagesBandH(nImgs, quoteInnerW);
     const textBlockH = qHeader + (qTextH ? QUOTE_INNER_GAP + qTextH : 0);
     const bodyH =
@@ -241,6 +247,9 @@ export const X_LAYOUT_CONSTANTS = {
   QUOTE_INNER_GAP,
   QUOTE_BORDER,
   QUOTE_SINGLE_IMG,
+  QUOTE_COMPACT_LINES,
+  QUOTE_PLAY,
+  QUOTE_PLAY_BORDER,
   QUOTE_IMG_GAP,
   BADGE,
   MAX_MEDIA_H_RATIO,

@@ -113,7 +113,50 @@ describe('buildChromeHtml', () => {
     // Body markup: author head before image row; image before body text.
     const body = html.slice(html.indexOf('<body>'));
     expect(body.indexOf('quote-head')).toBeLessThan(body.indexOf('quote-body'));
-    expect(body.indexOf('qimg-single')).toBeLessThan(body.indexOf('class="qtext"'));
+    expect(body.indexOf('qimg-single')).toBeLessThan(body.indexOf('class="qtext'));
+  });
+
+  it('shows a non-playing quoted video as a poster thumb with a play badge', () => {
+    const assets: XPostAssets = {
+      ...base,
+      layoutKind: 'video_quotes',
+      quote: {
+        author: { name: 'Arrepentidos', handle: 'arre', verified: true },
+        text: {
+          text: '"Hay que ECHAR a Salvia"\n\nEn Argentina medir la pobreza',
+          displayText: '"Hay que ECHAR a Salvia"\n\nEn Argentina medir la pobreza',
+        },
+        images: [],
+        video: { posterPath: '/tmp/poster.jpg' },
+      },
+    };
+    const html = buildChromeHtml(assets, layoutXPost(assets));
+    const body = html.slice(html.indexOf('<body>'));
+    expect(body).toMatch(/class="quote quote-single"/);
+    expect(body).toContain('file:///tmp/poster.jpg');
+    expect(body).toContain('class="qplay"');
+    expect(body).toContain('class="qtext qtext-compact"');
+    // Paragraph after the blank line survives (4-line budget beside thumb).
+    expect(body).toContain('En Argentina medir la pobreza');
+    // Only the outer video is a chroma-key hole.
+    expect(body.match(/data-media-hole/g)).toHaveLength(1);
+    expect(body.indexOf('data-media-hole')).toBeLessThan(body.indexOf('class="quote'));
+  });
+
+  it('keeps a placeholder thumb when the quoted video poster is missing', () => {
+    const assets: XPostAssets = {
+      ...base,
+      layoutKind: 'video_quotes',
+      quote: {
+        author: { name: 'Q', handle: 'q', verified: false },
+        text: { text: 'x', displayText: 'x' },
+        images: [],
+        video: {},
+      },
+    };
+    const html = buildChromeHtml(assets, layoutXPost(assets));
+    expect(html).toMatch(/class="qimg qimg-single ph"/);
+    expect(html).toContain('class="qplay"');
   });
 
   it('sizes the single quote image to four text lines (X feed thumb)', () => {

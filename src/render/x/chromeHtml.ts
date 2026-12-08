@@ -76,17 +76,27 @@ export function buildChromeHtml(assets: XPostAssets, layout: XPostLayout): strin
     QUOTE_BORDER,
     QUOTE_SINGLE_IMG,
     QUOTE_IMG_GAP,
+    QUOTE_COMPACT_LINES,
+    QUOTE_PLAY,
+    QUOTE_PLAY_BORDER,
     BADGE,
   } = X_LAYOUT_CONSTANTS;
-  const quoteImgCount = assets.quote?.images.length ?? 0;
-  const singleQuoteImg = quoteImgCount === 1;
   const videoInsideQuote = assets.layoutKind === 'quote_of_video' && Boolean(assets.quote);
+  const quoteImgCount = assets.quote?.images.length ?? 0;
+  // X feed shows a quoted video (that isn't the playing one) as a compact
+  // poster thumb + play badge, same slot as a single quoted photo.
+  const quoteVideoThumb = !videoInsideQuote && Boolean(assets.quote?.video);
+  const singleQuoteImg = quoteVideoThumb || quoteImgCount === 1;
   const hole = mediaHoleHtml(slot);
 
   let quoteBlock = '';
   if (assets.quote) {
     const q = assets.quote;
-    const qText = truncateTweetText(q.text.displayText, 3, 140);
+    const compact = singleQuoteImg && !videoInsideQuote;
+    // Compact text sits beside a 4-line-tall thumb, so it gets 4 lines.
+    const qText = compact
+      ? truncateTweetText(q.text.displayText, QUOTE_COMPACT_LINES, 200)
+      : truncateTweetText(q.text.displayText, 3, 140);
     const head = `
         <div class="quote-head">
           ${avatarHtml(q.author.avatarPath, QUOTE_AVATAR, q.author.name)}
@@ -97,17 +107,21 @@ export function buildChromeHtml(assets: XPostAssets, layout: XPostLayout): strin
     const body = qText ? `<p class="qtext">${esc(qText)}</p>` : '';
     const nestedHole = videoInsideQuote ? hole : '';
 
-    if (singleQuoteImg && !videoInsideQuote) {
-      const src = fileSrc(q.images[0]?.path);
-      const thumb = src
+    if (compact) {
+      const src = fileSrc(quoteVideoThumb ? q.video?.posterPath : q.images[0]?.path);
+      const img = src
         ? `<img class="qimg qimg-single" src="${esc(src)}" alt="" />`
         : `<div class="qimg qimg-single ph"></div>`;
+      const thumb = quoteVideoThumb
+        ? `<div class="qthumb">${img}<div class="qplay" aria-hidden="true"><svg viewBox="0 0 24 24"><path fill="#fff" d="M21 12L4 2v20l17-10z"/></svg></div></div>`
+        : img;
+      const compactBody = qText ? `<p class="qtext qtext-compact">${esc(qText)}</p>` : '';
       quoteBlock = `
       <div class="quote quote-single">
         ${head}
         <div class="quote-body">
           ${thumb}
-          ${body}
+          ${compactBody}
         </div>
       </div>`;
     } else {
@@ -299,6 +313,28 @@ export function buildChromeHtml(assets: XPostAssets, layout: XPostLayout): strin
     border-radius: ${QUOTE_RADIUS}px;
   }
   .qimg.ph { background: #16181c; }
+  .qtext.qtext-compact { -webkit-line-clamp: ${QUOTE_COMPACT_LINES}; }
+  .qthumb {
+    position: relative;
+    flex-shrink: 0;
+    width: ${QUOTE_SINGLE_IMG}px;
+    height: ${QUOTE_SINGLE_IMG}px;
+  }
+  .qplay {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: ${QUOTE_PLAY}px;
+    height: ${QUOTE_PLAY}px;
+    transform: translate(-50%, -50%);
+    border-radius: 999px;
+    border: ${QUOTE_PLAY_BORDER}px solid #fff;
+    background: rgba(15, 20, 25, 0.75);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .qplay svg { width: 50%; height: 50%; margin-left: 8%; }
   .quote .media-wrap {
     margin-top: ${QUOTE_INNER_GAP}px;
   }
