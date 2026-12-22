@@ -10,7 +10,7 @@ const resolveTwitterUrl = vi.fn();
 const dumpInstagramCarousel = vi.fn();
 const downloadInstagramCarousel = vi.fn();
 const extractMusicFromDir = vi.fn();
-const fetchTwitterSyndication = vi.fn();
+const fetchXPostChrome = vi.fn();
 const downloadXAssets = vi.fn();
 const renderXPost = vi.fn();
 
@@ -36,8 +36,8 @@ vi.mock('../../src/fetch/resolveInstagramUrl.js', () => ({
 vi.mock('../../src/fetch/resolveTwitterUrl.js', () => ({
   resolveTwitterUrl: (...args: unknown[]) => resolveTwitterUrl(...args),
 }));
-vi.mock('../../src/fetch/fetchTwitterSyndication.js', () => ({
-  fetchTwitterSyndication: (...args: unknown[]) => fetchTwitterSyndication(...args),
+vi.mock('../../src/fetch/fetchXPostChrome.js', () => ({
+  fetchXPostChrome: (...args: unknown[]) => fetchXPostChrome(...args),
 }));
 vi.mock('../../src/fetch/downloadXAssets.js', () => ({
   downloadXAssets: (...args: unknown[]) => downloadXAssets(...args),
@@ -102,7 +102,7 @@ describe('createPipeline', () => {
     dumpInstagramCarousel.mockReset();
     downloadInstagramCarousel.mockReset();
     extractMusicFromDir.mockReset();
-    fetchTwitterSyndication.mockReset();
+    fetchXPostChrome.mockReset();
     downloadXAssets.mockReset();
     renderXPost.mockReset();
   });
@@ -642,7 +642,7 @@ describe('createPipeline', () => {
     expect(resolveTikTokUrl).not.toHaveBeenCalled();
   });
 
-  it('runs xrender: syndication → assets → renderXPost with Rendering stage', async () => {
+  it('runs xrender: chrome → assets → renderXPost with Rendering stage', async () => {
     const job = {
       ...baseJob(),
       jobId: 'pipe-test-xrender',
@@ -655,7 +655,7 @@ describe('createPipeline', () => {
       statusId: '1234567890',
       sourceUrl: 'https://x.com/user/status/1234567890',
     };
-    fetchTwitterSyndication.mockResolvedValue(chrome);
+    fetchXPostChrome.mockResolvedValue(chrome);
     const assets = { layoutKind: 'simple_video', primaryVideo: { path: '/v.mp4' } };
     downloadXAssets.mockResolvedValue(assets);
     renderXPost.mockResolvedValue({ outputPath: '/tmp/xrender.mp4', timings: {} });
@@ -672,7 +672,7 @@ describe('createPipeline', () => {
 
     expect(stages).toEqual(['Fetching', 'Rendering', 'Uploading']);
     expect(result).toEqual({ outputPath: '/tmp/xrender.mp4' });
-    expect(fetchTwitterSyndication).toHaveBeenCalledWith(
+    expect(fetchXPostChrome).toHaveBeenCalledWith(
       expect.objectContaining({ statusId: '1234567890' }),
     );
     expect(downloadXAssets).toHaveBeenCalledWith(

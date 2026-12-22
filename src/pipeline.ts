@@ -9,7 +9,7 @@ import { downloadXAssets } from './fetch/downloadXAssets.js';
 import { dumpInstagramCarousel, MixedCarouselError } from './fetch/dumpInstagramCarousel.js';
 import { dumpJson } from './fetch/dumpJson.js';
 import { extractMusicFromDir } from './fetch/extractInstagramMusic.js';
-import { fetchTwitterSyndication } from './fetch/fetchTwitterSyndication.js';
+import { fetchXPostChrome } from './fetch/fetchXPostChrome.js';
 import { parseTwitterStatusId } from './fetch/parseTwitterStatusId.js';
 import { resolveInstagramUrl } from './fetch/resolveInstagramUrl.js';
 import { resolveTwitterUrl } from './fetch/resolveTwitterUrl.js';
@@ -121,12 +121,12 @@ async function runXRender(
   log.debug(`xrender timed resolve=${sw.lap('resolve')}ms status=${statusId}`);
 
   log.info(`xrender chrome fetch for status ${statusId}`);
-  const chrome = await fetchTwitterSyndication({
+  const chrome = await fetchXPostChrome({
     statusId,
     sourceUrl: resolved.url,
     jobId: job.jobId,
   });
-  log.debug(`xrender timed syndication=${sw.lap('syndication')}ms`);
+  log.debug(`xrender timed chrome=${sw.lap('chrome')}ms`);
 
   const assets = await downloadXAssets({
     chrome,

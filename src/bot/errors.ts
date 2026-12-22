@@ -39,8 +39,12 @@ export function userFacingMessage(err: unknown): string {
   return 'Something went wrong while processing your post.';
 }
 
+function isSyndicationBlocked(err: unknown): boolean {
+  return err instanceof TwitterSyndicationError && err.statusCode === 403;
+}
+
 export function isOperatorAlert(err: unknown): boolean {
-  return err instanceof AuthFailureError;
+  return err instanceof AuthFailureError || isSyndicationBlocked(err);
 }
 
 export function operatorAlertMessage(err: unknown): string {
@@ -53,6 +57,9 @@ export function operatorAlertMessage(err: unknown): string {
           ? 'Twitter/X cookies'
           : 'TikTok cookies';
     return `OPERATOR ALERT: ${platform} auth failure. ${cookieFile} may need to be re-exported. Re-export cookies and restart the bot.`;
+  }
+  if (isSyndicationBlocked(err)) {
+    return `OPERATOR ALERT: X post metadata unavailable. FxTwitter failed and syndication returned 403. ${(err as Error).message}`;
   }
   return 'OPERATOR ALERT: Auth failure. Cookies may need to be re-exported. Re-export cookies and restart the bot.';
 }

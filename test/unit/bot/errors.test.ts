@@ -88,6 +88,12 @@ describe('isOperatorAlert', () => {
     expect(isOperatorAlert(new AuthFailureError())).toBe(true);
   });
 
+  it('alerts only when syndication is blocked with 403', () => {
+    expect(isOperatorAlert(new TwitterSyndicationError('blocked', 403))).toBe(true);
+    expect(isOperatorAlert(new TwitterSyndicationError('boom', 500))).toBe(false);
+    expect(operatorAlertMessage(new TwitterSyndicationError('blocked', 403))).toMatch(/403/);
+  });
+
   it('returns false for mixed carousel errors', () => {
     expect(isOperatorAlert(new MixedCarouselError())).toBe(false);
   });

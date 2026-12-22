@@ -1,0 +1,71 @@
+{
+  "code": 200,
+  "message": "OK",
+  "tweet": {
+    "id": "2133882660305113363",
+    "text": "Baron Harkonnen addresses the Landsraad, fresh from his latest trip to the Arrakis spice fields",
+    "author": {
+      "name": "Mike \u262d\ud83c\uddf5\ud83c\uddf8",
+      "screen_name": "xinspiteofx",
+      "avatar_url": "https://pbs.twimg.com/profile_images/2134384018439229440/JDq35TIt_200x200.jpg",
+      "verification": {
+        "verified": false,
+        "verified_at": null,
+        "type": null
+      }
+    },
+    "quote": {
+      "id": "2133757173675200740",
+      "text": "Dennis Prager tells TPUSA's AmericaFest that Jews, not Palestinians, are the victims of genocide: \"Israel is not committing genocide in Gaza.\"",
+      "author": {
+        "name": "Chris Menahan \ud83c\uddfa\ud83c\uddf8",
+        "screen_name": "infolibnews",
+        "avatar_url": "https://pbs.twimg.com/profile_images/718961152621985793/U73BXXlG_200x200.jpg",
+        "verification": {
+          "verified": true,
+          "verified_at": null,
+          "type": "individual"
+        }
+      },
+      "media": {
+        "all": [
+          {
+            "type": "video",
+            "url": "https://video.twimg.com/amplify_video/2133756171505004545/vid/avc1/1920x1080/-AwLwT9vFnGzhwU4.mp4?tag=29",
+            "thumbnail_url": "https://pbs.twimg.com/amplify_video_thumb/2133756171505004545/img/x15Z3ACjBKKwFQ6f.jpg",
+            "width": 1920,
+            "height": 1080,
+            "duration": 81.464,
+            "variants": [
+              {
+                "url": "https://video.twimg.com/amplify_video/2133756171505004545/pl/NW1qMEYpl4lvpaq1.m3u8?tag=29&v=62a",
+                "bitrate": 0,
+                "content_type": "application/x-mpegURL"
+              },
+              {
+                "url": "https://video.twimg.com/amplify_video/2133756171505004545/vid/avc1/480x270/XBQnjqFlW8DMF5wZ.mp4?tag=29",
+                "bitrate": 256000,
+                "content_type": "video/mp4"
+              },
+              {
+                "url": "https://video.twimg.com/amplify_video/2133756171505004545/vid/avc1/640x360/FqqmDQMGcKUjfd4B.mp4?tag=29",
+                "bitrate": 832000,
+                "content_type": "video/mp4"
+              },
+              {
+                "url": "https://video.twimg.com/amplify_video/2133756171505004545/vid/avc1/1280x720/ZUN_oqEPLROAPMID.mp4?tag=29",
+                "bitrate": 2176000,
+                "content_type": "video/mp4"
+              },
+              {
+                "url": "https://video.twimg.com/amplify_video/2133756171505004545/vid/avc1/1920x1080/-AwLwT9vFnGzhwU4.mp4?tag=29",
+                "bitrate": 10368000,
+                "content_type": "video/mp4"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  }
+}
