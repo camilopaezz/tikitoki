@@ -1,8 +1,8 @@
 import { Bot, type Context, InlineKeyboard, type SessionFlavor, session } from 'grammy';
+import type { SentMediaStore } from '../cache/sentMediaStore.js';
 import type { Config } from '../config/index.js';
 import { UserCooldown } from '../job/cooldown.js';
 import { HourlyCap } from '../job/hourlyCap.js';
-import { runJobLifecycle } from '../job/lifecycle.js';
 import { createSlotPool } from '../job/slots.js';
 import type { Job, JobMode, JobResult, Stage } from '../job/types.js';
 import { createLogger } from '../util/logger.js';
@@ -22,7 +22,8 @@ import {
   parseCallbackData,
 } from './pendingChoice.js';
 import { PROCESSING_MESSAGE, sendPlaceholder } from './placeholder.js';
-import { editPlaceholder, sendMedia, sendPhotos, sendVideo } from './send.js';
+import { runPost } from './runPost.js';
+import { editPlaceholder } from './send.js';
 import { createStageEditor, stageHandler } from './stageUpdates.js';
 
 const logger = createLogger();
@@ -30,6 +31,8 @@ const logger = createLogger();
 export interface BotDependencies {
   config: Config;
   worker: (job: Job, onStage: (stage: Stage) => Promise<void>) => Promise<JobResult>;
+  /** Omit to download every link again. */
+  sentMedia?: SentMediaStore;
 }
 
 export interface BotInstance {
@@ -39,7 +42,7 @@ export interface BotInstance {
 }
 
 export function createBot(deps: BotDependencies): BotInstance {
-  const { config, worker } = deps;
+  const { config, worker, sentMedia } = deps;
   const bot = new Bot<Context & SessionFlavor<Record<string, unknown>>>(config.botToken);
 
   bot.catch(({ error, ctx }) => {
@@ -76,21 +79,16 @@ export function createBot(deps: BotDependencies): BotInstance {
 
     await slotPool.add(async () => {
       try {
-        await runJobLifecycle({
+        await runPost({
+          ctx,
+          placeholderId,
           userId,
           url,
           mode,
           worker,
           onStage: stageHandler(createStageEditor(ctx, placeholderId, chatId)),
-          deliver: async (result) => {
-            if (result.kind === 'album') {
-              await sendMedia(ctx, placeholderId, result.media ?? []);
-            } else if (result.kind === 'image') {
-              await sendPhotos(ctx, placeholderId, result.images ?? [result.outputPath]);
-            } else {
-              await sendVideo(ctx, placeholderId, result.outputPath);
-            }
-          },
+          outputOptions: config,
+          sentMedia,
         });
       } catch (err) {
         logger.error(`Job error for user ${userId}: ${(err as Error).message}`, { userId });

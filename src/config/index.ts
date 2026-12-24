@@ -13,6 +13,9 @@ const configSchema = z.object({
   targetSizeMb: z.coerce.number().positive().default(45),
   crossfadeSeconds: z.coerce.number().nonnegative().default(0.4),
   silentSlideSeconds: z.coerce.number().positive().default(5),
+  sentMediaPath: z.string().min(1).default('data/sent-media.json'),
+  /** 0 turns reuse off. */
+  sentMediaTtlDays: z.coerce.number().nonnegative().default(30),
 });
 
 export type Config = z.infer<typeof configSchema>;
@@ -39,6 +42,8 @@ export function loadConfig(): Config {
     targetSizeMb: process.env.TARGET_SIZE_MB,
     crossfadeSeconds: process.env.CROSSFADE_SECONDS,
     silentSlideSeconds: process.env.SILENT_SLIDE_SECONDS,
+    sentMediaPath: process.env.SENT_MEDIA_PATH,
+    sentMediaTtlDays: process.env.SENT_MEDIA_TTL_DAYS,
   });
 
   if (!parsed.success) {
