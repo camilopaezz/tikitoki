@@ -3,6 +3,7 @@ import type { Config } from '../config/index.js';
 import { UserCooldown } from '../job/cooldown.js';
 import { HourlyCap } from '../job/hourlyCap.js';
 import { runJobLifecycle } from '../job/lifecycle.js';
+import { createSelfCheck, formatSelfCheckReport, selfCheckTargets } from '../job/selfCheck.js';
 import { createSlotPool } from '../job/slots.js';
 import type { Job, JobMode, JobResult, Stage } from '../job/types.js';
 import { createLogger } from '../util/logger.js';
@@ -64,6 +65,14 @@ export function createBot(deps: BotDependencies): BotInstance {
     }
   }
 
+  const selfCheck = createSelfCheck({
+    targets: selfCheckTargets(config),
+    hourUtc: config.selfCheckHourUtc,
+    worker,
+    runInSlot: (check) => slotPool.add(check),
+    alert: alertOperator,
+  });
+
   async function startJob(opts: {
     ctx: Context;
     userId: number;
@@ -103,6 +112,28 @@ export function createBot(deps: BotDependencies): BotInstance {
       }
     });
   }
+
+  bot.command('selfcheck', async (ctx, next) => {
+    // Everyone else gets the usual reply, as if the command did not exist.
+    if (!config.operatorChatId || ctx.chat.id !== config.operatorChatId) return next();
+
+    if (selfCheck.isRunning()) {
+      await ctx.reply('A self-check is already running.');
+      return;
+    }
+    await ctx.reply('Self-check started. This can take a few minutes.');
+
+    // Not awaited: updates are handled one at a time, so waiting would block users.
+    // A failed run sends its own alert.
+    selfCheck
+      .run()
+      .then(async (results) => {
+        if (results?.every((r) => r.status !== 'failed')) {
+          await alertOperator(formatSelfCheckReport(results));
+        }
+      })
+      .catch((err: unknown) => logger.error(`Self-check crashed: ${(err as Error).message}`));
+  });
 
   bot.on('message:text', async (ctx) => {
     const userId = ctx.from?.id;
@@ -233,10 +264,13 @@ export function createBot(deps: BotDependencies): BotInstance {
   return {
     bot,
     start: async () => {
+      // Without an operator chat there is nobody to alert.
+      if (config.operatorChatId) selfCheck.start();
       logger.info('Starting bot polling');
       await bot.start({ drop_pending_updates: true });
     },
     stop: async () => {
+      selfCheck.stop();
       logger.info('Stopping bot polling');
       await bot.stop();
       logger.info('Draining job slot queue');

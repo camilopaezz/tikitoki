@@ -1,0 +1,180 @@
+import { stat } from 'node:fs/promises';
+import type { Config } from '../config/index.js';
+import { createLogger } from '../util/logger.js';
+import { type LifecycleOptions, runJobLifecycle } from './lifecycle.js';
+import type { JobMode, JobResult } from './types.js';
+
+const logger = createLogger();
+
+/** yt-dlp has no process timeout, so a hung download must not block the report. */
+export const CHECK_TIMEOUT_MS = 5 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+/** Five failures at this length still fit in one 4096-character Telegram message. */
+const MAX_ERROR_CHARS = 500;
+
+export interface SelfCheckTarget {
+  name: string;
+  mode: JobMode;
+  /** Absent when no link is configured; the check is then reported as skipped. */
+  url?: string;
+}
+
+export type SelfCheckResult = { name: string } & (
+  | { status: 'ok' | 'skipped' }
+  | { status: 'failed'; url: string; step: string; error: string }
+);
+
+export interface SelfCheckOptions {
+  targets: SelfCheckTarget[];
+  hourUtc: number;
+  worker: LifecycleOptions['worker'];
+  /** Runs a check in the job slot pool, so it never adds to the bot's peak load. */
+  runInSlot: (check: () => Promise<SelfCheckResult>) => Promise<SelfCheckResult>;
+  alert: (message: string) => Promise<void>;
+}
+
+export function selfCheckTargets(config: Config): SelfCheckTarget[] {
+  return [
+    { name: 'TikTok video', mode: 'passthrough', url: config.selfCheckTiktokVideoUrl },
+    { name: 'TikTok slideshow', mode: 'passthrough', url: config.selfCheckTiktokSlideshowUrl },
+    { name: 'Instagram reel', mode: 'passthrough', url: config.selfCheckInstagramReelUrl },
+    { name: 'X video', mode: 'passthrough', url: config.selfCheckXVideoUrl },
+    { name: 'X post render', mode: 'xrender', url: config.selfCheckXRenderUrl },
+  ];
+}
+
+/** The first `hourUtc`:00 UTC strictly after `after`, in epoch milliseconds. */
+export function nextDailyRun(after: number, hourUtc: number): number {
+  const next = new Date(after).setUTCHours(hourUtc, 0, 0, 0);
+  return next > after ? next : next + DAY_MS;
+}
+
+export function formatSelfCheckReport(results: SelfCheckResult[]): string {
+  const failed = results.filter((r) => r.status === 'failed');
+  const passed = results.filter((r) => r.status === 'ok').map((r) => r.name);
+  const skipped = results.filter((r) => r.status === 'skipped').map((r) => r.name);
+
+  const parts =
+    failed.length > 0
+      ? [`OPERATOR ALERT: self-check failed for ${failed.map((r) => r.name).join(', ')}.`]
+      : ['Self-check finished with no failures.'];
+  for (const r of failed) {
+    parts.push(`${r.name}\nStep: ${r.step}\nError: ${r.error}\nLink: ${r.url}`);
+  }
+  if (passed.length > 0) parts.push(`Passed: ${passed.join(', ')}`);
+  if (skipped.length > 0) parts.push(`Skipped, no link configured: ${skipped.join(', ')}`);
+  return parts.join('\n\n');
+}
+
+function describeError(err: unknown): string {
+  const message = (err instanceof Error ? err.message : String(err)).trim();
+  // yt-dlp and ffmpeg print warnings first and the actual error last.
+  return message.length > MAX_ERROR_CHARS ? `…${message.slice(-MAX_ERROR_CHARS)}` : message;
+}
+
+async function assertOutput(result: JobResult): Promise<void> {
+  const { size } = await stat(result.outputPath);
+  if (size === 0) throw new Error('The output file is empty.');
+}
+
+/**
+ * Run one link through the job lifecycle and pipeline that user jobs use.
+ * Calling the worker directly skips Telegram delivery and anything layered on
+ * it, such as reuse of already sent media, so every check really downloads.
+ */
+async function checkTarget(
+  { name, mode }: SelfCheckTarget,
+  url: string,
+  worker: SelfCheckOptions['worker'],
+): Promise<SelfCheckResult> {
+  let step = 'Starting';
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      runJobLifecycle({
+        userId: 0,
+        url,
+        mode,
+        worker,
+        onStage: (stage) => {
+          step = stage;
+        },
+        deliver: async (result) => {
+          step = 'Checking output';
+          await assertOutput(result);
+        },
+      }),
+      new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(
+          () => reject(new Error(`Timed out after ${CHECK_TIMEOUT_MS / 1000}s`)),
+          CHECK_TIMEOUT_MS,
+        );
+      }),
+    ]);
+    return { name, status: 'ok' };
+  } catch (err) {
+    return { name, status: 'failed', url, step, error: describeError(err) };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export function createSelfCheck(opts: SelfCheckOptions) {
+  let running = false;
+  let stopped = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  /**
+   * Check every target in turn and alert if any failed.
+   * Resolves to undefined when a run is already active or the bot is stopping.
+   */
+  async function run(): Promise<SelfCheckResult[] | undefined> {
+    if (running || stopped) return undefined;
+    running = true;
+    try {
+      const results: SelfCheckResult[] = [];
+      for (const target of opts.targets) {
+        const { name, url } = target;
+        if (!url) {
+          results.push({ name, status: 'skipped' });
+          continue;
+        }
+        results.push(await opts.runInSlot(() => checkTarget(target, url, opts.worker)));
+        if (stopped) return undefined;
+      }
+
+      const report = formatSelfCheckReport(results);
+      if (results.some((r) => r.status === 'failed')) {
+        logger.error(report);
+        await opts.alert(report);
+      } else {
+        logger.info(report);
+      }
+      return results;
+    } finally {
+      running = false;
+    }
+  }
+
+  function scheduleAfter(after: number) {
+    const target = nextDailyRun(after, opts.hourUtc);
+    timer = setTimeout(() => {
+      // Timers can fire slightly early; never schedule the same slot twice.
+      scheduleAfter(Math.max(Date.now(), target));
+      run().catch((err: unknown) => logger.error(`Self-check crashed: ${describeError(err)}`));
+    }, target - Date.now());
+  }
+
+  return {
+    run,
+    isRunning: () => running,
+    start: () => {
+      if (timer === undefined && !stopped) scheduleAfter(Date.now());
+    },
+    /** Cancel the schedule and skip any checks that have not started yet. */
+    stop: () => {
+      stopped = true;
+      clearTimeout(timer);
+    },
+  };
+}

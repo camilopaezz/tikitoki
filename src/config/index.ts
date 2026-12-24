@@ -1,6 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { z } from 'zod';
 
+/** Compose passes unset variables as empty strings; treat those as "not configured". */
+const optionalUrl = z.preprocess((value) => value || undefined, z.url().optional());
+
 const configSchema = z.object({
   botToken: z.string().min(1, 'BOT_TOKEN is required'),
   cookiesPath: z.string().optional(),
@@ -13,6 +16,12 @@ const configSchema = z.object({
   targetSizeMb: z.coerce.number().positive().default(45),
   crossfadeSeconds: z.coerce.number().nonnegative().default(0.4),
   silentSlideSeconds: z.coerce.number().positive().default(5),
+  selfCheckHourUtc: z.coerce.number().int().min(0).max(23).default(12),
+  selfCheckTiktokVideoUrl: optionalUrl,
+  selfCheckTiktokSlideshowUrl: optionalUrl,
+  selfCheckInstagramReelUrl: optionalUrl,
+  selfCheckXVideoUrl: optionalUrl,
+  selfCheckXRenderUrl: optionalUrl,
 });
 
 export type Config = z.infer<typeof configSchema>;
@@ -39,6 +48,12 @@ export function loadConfig(): Config {
     targetSizeMb: process.env.TARGET_SIZE_MB,
     crossfadeSeconds: process.env.CROSSFADE_SECONDS,
     silentSlideSeconds: process.env.SILENT_SLIDE_SECONDS,
+    selfCheckHourUtc: process.env.SELF_CHECK_HOUR_UTC,
+    selfCheckTiktokVideoUrl: process.env.SELF_CHECK_TIKTOK_VIDEO_URL,
+    selfCheckTiktokSlideshowUrl: process.env.SELF_CHECK_TIKTOK_SLIDESHOW_URL,
+    selfCheckInstagramReelUrl: process.env.SELF_CHECK_INSTAGRAM_REEL_URL,
+    selfCheckXVideoUrl: process.env.SELF_CHECK_X_VIDEO_URL,
+    selfCheckXRenderUrl: process.env.SELF_CHECK_X_RENDER_URL,
   });
 
   if (!parsed.success) {
