@@ -51,7 +51,8 @@ COPY --from=build /app/package.json ./
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
 COPY --from=build /app/assets/fonts /app/assets/fonts
-RUN chown -R node:node /app/assets
+# A named volume mounted on /app/data inherits this ownership.
+RUN mkdir -p /app/data && chown -R node:node /app/assets /app/data
 
 USER node
 
