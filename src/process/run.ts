@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { spawn } from 'node:child_process';
 import { createLogger } from '../util/logger.js';
 
@@ -5,6 +6,13 @@ const logger = createLogger();
 
 /** Wait this long after SIGKILL for `close` before rejecting anyway. */
 export const PROCESS_KILL_GRACE_MS = 5_000;
+
+const abortContext = new AsyncLocalStorage<AbortSignal>();
+
+/** Run `fn` so that aborting `signal` kills its current process and blocks new ones. */
+export function withProcessAbort<T>(signal: AbortSignal, fn: () => Promise<T>): Promise<T> {
+  return abortContext.run(signal, fn);
+}
 
 export interface RunOptions {
   cwd?: string;
@@ -88,6 +96,9 @@ export function runProcess(
 
   const timeoutMs = opts.timeoutMs !== undefined && opts.timeoutMs > 0 ? opts.timeoutMs : undefined;
 
+  const signal = abortContext.getStore();
+  if (signal?.aborted) return Promise.reject(new Error(`Aborted before starting ${cmd}`));
+
   return new Promise((resolve, reject) => {
     const child = spawn(cmd, args, {
       cwd: opts.cwd,
@@ -95,7 +106,7 @@ export function runProcess(
       // Own process group so timeout can SIGKILL Chromium and in-group
       // descendants (zygotes/renderers). Crashpad may have setsid'd out of
       // the group — tini as PID 1 reaps those orphans.
-      ...(timeoutMs !== undefined ? { detached: true } : {}),
+      ...(timeoutMs !== undefined || signal ? { detached: true } : {}),
     });
 
     const stdoutChunks: Buffer[] = [];
@@ -119,26 +130,31 @@ export function runProcess(
       finished = true;
       if (timeoutTimer !== undefined) clearTimeout(timeoutTimer);
       if (graceTimer !== undefined) clearTimeout(graceTimer);
+      signal?.removeEventListener('abort', onAbort);
       fn();
     };
 
+    const kill = (reason: string) => {
+      if (finished || timedOut) return;
+      timedOut = true;
+      log.error(`Process ${reason}: ${commandString}`);
+      killProcessTree(child);
+      // D-state / already-zombie: still fail the job instead of waiting forever.
+      graceTimer = setTimeout(() => {
+        settle(() => {
+          log.error(
+            `Process still running after SIGKILL grace ${PROCESS_KILL_GRACE_MS}ms: ${commandString}`,
+          );
+          reject(new ProcessTimeoutError(commandString, args, timeoutMs ?? 0));
+        });
+      }, PROCESS_KILL_GRACE_MS);
+    };
+    const onAbort = () => kill('aborted');
+
     if (timeoutMs !== undefined) {
-      timeoutTimer = setTimeout(() => {
-        if (finished) return;
-        timedOut = true;
-        log.error(`Process timed out after ${timeoutMs}ms: ${commandString}`);
-        killProcessTree(child);
-        // D-state / already-zombie: still fail the job instead of waiting forever.
-        graceTimer = setTimeout(() => {
-          settle(() => {
-            log.error(
-              `Process still running after SIGKILL grace ${PROCESS_KILL_GRACE_MS}ms: ${commandString}`,
-            );
-            reject(new ProcessTimeoutError(commandString, args, timeoutMs));
-          });
-        }, PROCESS_KILL_GRACE_MS);
-      }, timeoutMs);
+      timeoutTimer = setTimeout(() => kill(`timed out after ${timeoutMs}ms`), timeoutMs);
     }
+    signal?.addEventListener('abort', onAbort, { once: true });
 
     child.on('error', (err) => {
       settle(() => {

@@ -1,4 +1,4 @@
-import { writeFileSync } from 'node:fs';
+import { existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -9,17 +9,20 @@ import {
   type SelfCheckTarget,
 } from '../../../src/job/selfCheck.js';
 import type { Job, JobResult, Stage } from '../../../src/job/types.js';
-import { perJobDir } from '../../../src/util/tmp.js';
+import { runProcess } from '../../../src/process/run.js';
+import { JOB_TMP_ROOT, perJobDir } from '../../../src/util/tmp.js';
 
 type OnStage = (stage: Stage) => Promise<void>;
 
 const TIKTOK: SelfCheckTarget = {
   name: 'TikTok video',
+  urlVar: 'SELF_CHECK_TIKTOK_VIDEO_URL',
   mode: 'passthrough',
   url: 'https://vt.tiktok.com/abc/',
 };
 const X_RENDER: SelfCheckTarget = {
   name: 'X post render',
+  urlVar: 'SELF_CHECK_X_RENDER_URL',
   mode: 'xrender',
   url: 'https://x.com/i/status/1',
 };
@@ -99,6 +102,7 @@ describe('self-check run', () => {
     const message = alert.mock.calls[0][0];
     expect(message).toContain('OPERATOR ALERT: self-check failed for X post render.');
     expect(message).toContain('Step: Rendering\nError: Chromium crashed');
+    expect(message).toContain('Link (SELF_CHECK_X_RENDER_URL): https://x.com/i/status/1');
     expect(message).toContain('Passed: TikTok video');
   });
 
@@ -127,6 +131,22 @@ describe('self-check run', () => {
     expect(alert.mock.calls[0][0].length).toBeLessThan(800);
   });
 
+  it('leaves URL queries and local paths out of the alert', async () => {
+    const { selfCheck, alert } = setup({
+      targets: [{ ...TIKTOK, url: `${TIKTOK.url}?share=secret1` }],
+      worker: async () => {
+        throw new Error(
+          "Failed to download https://cdn.test/a.jpg?sig=secret2: 403; can't read '/app/cookies/secret3.txt' --cookies /srv/secret4.txt",
+        );
+      },
+    });
+
+    await selfCheck.run();
+
+    expect(alert.mock.calls[0][0]).toContain('Failed to download https://cdn.test/a.jpg');
+    expect(alert.mock.calls[0][0]).not.toMatch(/secret\d/);
+  });
+
   it('skips platforms without a link and names them in the alert', async () => {
     const worker = vi.fn().mockRejectedValue(new Error('boom'));
     const { selfCheck, alert } = setup({
@@ -140,20 +160,58 @@ describe('self-check run', () => {
     expect(alert.mock.calls[0][0]).toContain('Skipped, no link configured: X post render');
   });
 
-  it('reports a hung download as a timeout and moves on', async () => {
-    vi.useFakeTimers();
-    const worker = vi.fn(async (_job: Job, onStage: OnStage) => {
-      await onStage('Fetching');
-      return new Promise<JobResult>(() => {});
+  /** A worker whose real child process never exits by itself. */
+  function hangingWorker() {
+    const seen = { jobIds: [] as string[], active: 0 };
+    const worker = async (job: Job, onStage: OnStage): Promise<JobResult> => {
+      seen.jobIds.push(job.jobId);
+      seen.active++;
+      try {
+        await onStage('Fetching');
+        await runProcess('sleep', ['60'], { jobId: job.jobId });
+      } finally {
+        seen.active--;
+      }
+      return writeOutput(job);
+    };
+    return { seen, worker };
+  }
+
+  it('kills a hung download, cleans up, and only then frees the slot', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const { seen, worker } = hangingWorker();
+    const activeAfterSlot: number[] = [];
+    const { selfCheck, alert } = setup({
+      worker,
+      targets: [TIKTOK],
+      runInSlot: async (check) => {
+        const result = await check();
+        activeAfterSlot.push(seen.active);
+        return result;
+      },
     });
+
+    const run = selfCheck.run();
+    await vi.advanceTimersByTimeAsync(CHECK_TIMEOUT_MS);
+    await run;
+
+    expect(activeAfterSlot).toEqual([0]);
+    expect(existsSync(join(JOB_TMP_ROOT, seen.jobIds[0]))).toBe(false);
+    expect(alert.mock.calls[0][0]).toContain('Step: Fetching\nError: Timed out after 300s');
+  });
+
+  it('kills the active check on stop without alerting', async () => {
+    const { seen, worker } = hangingWorker();
     const { selfCheck, alert } = setup({ worker });
 
     const run = selfCheck.run();
-    await vi.advanceTimersByTimeAsync(2 * CHECK_TIMEOUT_MS);
-    await run;
+    await vi.waitFor(() => expect(seen.active).toBe(1));
+    selfCheck.stop();
 
-    expect(worker).toHaveBeenCalledTimes(2);
-    expect(alert.mock.calls[0][0]).toContain('Step: Fetching\nError: Timed out after 300s');
+    expect(await run).toBeUndefined();
+    expect(seen.jobIds).toHaveLength(1);
+    expect(existsSync(join(JOB_TMP_ROOT, seen.jobIds[0]))).toBe(false);
+    expect(alert).not.toHaveBeenCalled();
   });
 
   it('does not start a second run while one is active', async () => {
@@ -209,14 +267,24 @@ describe('self-check schedule', () => {
     expect(alert).not.toHaveBeenCalled();
   });
 
-  it('skips the remaining checks when stopped mid-run', async () => {
+  it('does not start a check whose slot frees up after stop', async () => {
     const worker = failingWorker();
-    const { selfCheck } = setup({ worker });
+    let freeSlot = () => {};
+    const { selfCheck } = setup({
+      worker,
+      runInSlot: async (check) => {
+        await new Promise<void>((resolve) => {
+          freeSlot = resolve;
+        });
+        return check();
+      },
+    });
 
     const run = selfCheck.run();
     selfCheck.stop();
+    freeSlot();
     await run;
 
-    expect(worker).toHaveBeenCalledTimes(1);
+    expect(worker).not.toHaveBeenCalled();
   });
 });

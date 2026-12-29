@@ -1,27 +1,30 @@
 import { stat } from 'node:fs/promises';
 import type { Config } from '../config/index.js';
+import { withProcessAbort } from '../process/run.js';
 import { createLogger } from '../util/logger.js';
 import { type LifecycleOptions, runJobLifecycle } from './lifecycle.js';
 import type { JobMode, JobResult } from './types.js';
 
 const logger = createLogger();
 
-/** yt-dlp has no process timeout, so a hung download must not block the report. */
+/** User jobs have no overall timeout, but a hung check must not block the report. */
 export const CHECK_TIMEOUT_MS = 5 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** Five failures at this length still fit in one 4096-character Telegram message. */
-const MAX_ERROR_CHARS = 500;
+const MAX_ERROR_CHARS = 400;
 
 export interface SelfCheckTarget {
   name: string;
   mode: JobMode;
+  /** Variable that sets `url`, named in alerts so a dead link is easy to replace. */
+  urlVar: string;
   /** Absent when no link is configured; the check is then reported as skipped. */
   url?: string;
 }
 
 export type SelfCheckResult = { name: string } & (
   | { status: 'ok' | 'skipped' }
-  | { status: 'failed'; url: string; step: string; error: string }
+  | { status: 'failed'; url: string; urlVar: string; step: string; error: string }
 );
 
 export interface SelfCheckOptions {
@@ -35,11 +38,36 @@ export interface SelfCheckOptions {
 
 export function selfCheckTargets(config: Config): SelfCheckTarget[] {
   return [
-    { name: 'TikTok video', mode: 'passthrough', url: config.selfCheckTiktokVideoUrl },
-    { name: 'TikTok slideshow', mode: 'passthrough', url: config.selfCheckTiktokSlideshowUrl },
-    { name: 'Instagram reel', mode: 'passthrough', url: config.selfCheckInstagramReelUrl },
-    { name: 'X video', mode: 'passthrough', url: config.selfCheckXVideoUrl },
-    { name: 'X post render', mode: 'xrender', url: config.selfCheckXRenderUrl },
+    {
+      name: 'TikTok video',
+      mode: 'passthrough',
+      urlVar: 'SELF_CHECK_TIKTOK_VIDEO_URL',
+      url: config.selfCheckTiktokVideoUrl,
+    },
+    {
+      name: 'TikTok slideshow',
+      mode: 'passthrough',
+      urlVar: 'SELF_CHECK_TIKTOK_SLIDESHOW_URL',
+      url: config.selfCheckTiktokSlideshowUrl,
+    },
+    {
+      name: 'Instagram reel',
+      mode: 'passthrough',
+      urlVar: 'SELF_CHECK_INSTAGRAM_REEL_URL',
+      url: config.selfCheckInstagramReelUrl,
+    },
+    {
+      name: 'X video',
+      mode: 'passthrough',
+      urlVar: 'SELF_CHECK_X_VIDEO_URL',
+      url: config.selfCheckXVideoUrl,
+    },
+    {
+      name: 'X post render',
+      mode: 'xrender',
+      urlVar: 'SELF_CHECK_X_RENDER_URL',
+      url: config.selfCheckXRenderUrl,
+    },
   ];
 }
 
@@ -59,15 +87,29 @@ export function formatSelfCheckReport(results: SelfCheckResult[]): string {
       ? [`OPERATOR ALERT: self-check failed for ${failed.map((r) => r.name).join(', ')}.`]
       : ['Self-check finished with no failures.'];
   for (const r of failed) {
-    parts.push(`${r.name}\nStep: ${r.step}\nError: ${r.error}\nLink: ${r.url}`);
+    parts.push(
+      `${r.name}\nStep: ${r.step}\nError: ${r.error}\nLink (${r.urlVar}): ${redact(r.url)}`,
+    );
+  }
+  if (failed.length > 0) {
+    parts.push(
+      'Open the link first. If the post is gone, set that variable to another post. If it still opens, the bot, its cookies or the platform is the problem.',
+    );
   }
   if (passed.length > 0) parts.push(`Passed: ${passed.join(', ')}`);
   if (skipped.length > 0) parts.push(`Skipped, no link configured: ${skipped.join(', ')}`);
   return parts.join('\n\n');
 }
 
+/** Drop URL queries, which can hold signed tokens, and local paths such as cookie files. */
+function redact(text: string): string {
+  return text
+    .replace(/(https?:\/\/[^\s?#]+)[?#]\S*/g, '$1')
+    .replace(/(?<![\w/:.@-])\/[^\s'",:;)]+/g, '[path]');
+}
+
 function describeError(err: unknown): string {
-  const message = (err instanceof Error ? err.message : String(err)).trim();
+  const message = redact((err instanceof Error ? err.message : String(err)).trim());
   // yt-dlp and ffmpeg print warnings first and the actual error last.
   return message.length > MAX_ERROR_CHARS ? `…${message.slice(-MAX_ERROR_CHARS)}` : message;
 }
@@ -81,16 +123,21 @@ async function assertOutput(result: JobResult): Promise<void> {
  * Run one link through the job lifecycle and pipeline that user jobs use.
  * Calling the worker directly skips Telegram delivery and anything layered on
  * it, such as reuse of already sent media, so every check really downloads.
+ *
+ * A timeout kills the running process and then waits for the job to clean up,
+ * so the caller's slot stays taken until nothing is left running.
  */
 async function checkTarget(
-  { name, mode }: SelfCheckTarget,
+  { name, mode, urlVar }: SelfCheckTarget,
   url: string,
   worker: SelfCheckOptions['worker'],
+  stopping: AbortSignal,
 ): Promise<SelfCheckResult> {
   let step = 'Starting';
-  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new AbortController();
+  const timer = setTimeout(() => timeout.abort(), CHECK_TIMEOUT_MS);
   try {
-    await Promise.race([
+    await withProcessAbort(AbortSignal.any([stopping, timeout.signal]), () =>
       runJobLifecycle({
         userId: 0,
         url,
@@ -104,16 +151,13 @@ async function checkTarget(
           await assertOutput(result);
         },
       }),
-      new Promise<never>((_resolve, reject) => {
-        timer = setTimeout(
-          () => reject(new Error(`Timed out after ${CHECK_TIMEOUT_MS / 1000}s`)),
-          CHECK_TIMEOUT_MS,
-        );
-      }),
-    ]);
+    );
     return { name, status: 'ok' };
   } catch (err) {
-    return { name, status: 'failed', url, step, error: describeError(err) };
+    const error = timeout.signal.aborted
+      ? `Timed out after ${CHECK_TIMEOUT_MS / 1000}s`
+      : describeError(err);
+    return { name, status: 'failed', url, urlVar, step, error };
   } finally {
     clearTimeout(timer);
   }
@@ -121,7 +165,7 @@ async function checkTarget(
 
 export function createSelfCheck(opts: SelfCheckOptions) {
   let running = false;
-  let stopped = false;
+  const stopping = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
 
   /**
@@ -129,7 +173,7 @@ export function createSelfCheck(opts: SelfCheckOptions) {
    * Resolves to undefined when a run is already active or the bot is stopping.
    */
   async function run(): Promise<SelfCheckResult[] | undefined> {
-    if (running || stopped) return undefined;
+    if (running || stopping.signal.aborted) return undefined;
     running = true;
     try {
       const results: SelfCheckResult[] = [];
@@ -139,8 +183,14 @@ export function createSelfCheck(opts: SelfCheckOptions) {
           results.push({ name, status: 'skipped' });
           continue;
         }
-        results.push(await opts.runInSlot(() => checkTarget(target, url, opts.worker)));
-        if (stopped) return undefined;
+        const result = await opts.runInSlot(async () =>
+          // The slot may only come free after shutdown began.
+          stopping.signal.aborted
+            ? { name, status: 'skipped' }
+            : checkTarget(target, url, opts.worker, stopping.signal),
+        );
+        if (stopping.signal.aborted) return undefined;
+        results.push(result);
       }
 
       const report = formatSelfCheckReport(results);
@@ -169,11 +219,11 @@ export function createSelfCheck(opts: SelfCheckOptions) {
     run,
     isRunning: () => running,
     start: () => {
-      if (timer === undefined && !stopped) scheduleAfter(Date.now());
+      if (timer === undefined && !stopping.signal.aborted) scheduleAfter(Date.now());
     },
-    /** Cancel the schedule and skip any checks that have not started yet. */
+    /** Cancel the schedule, kill the active check and skip the remaining ones. */
     stop: () => {
-      stopped = true;
+      stopping.abort();
       clearTimeout(timer);
     },
   };
