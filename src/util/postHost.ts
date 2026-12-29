@@ -21,3 +21,9 @@ export function isInstagramUrl(url: string): boolean {
   if (!host) return false;
   return hostMatches(host, 'instagram.com');
 }
+
+export function isTikTokUrl(url: string): boolean {
+  const host = hostnameOf(url);
+  if (!host) return false;
+  return hostMatches(host, 'tiktok.com');
+}

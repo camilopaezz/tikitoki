@@ -1,4 +1,5 @@
 import { createBot } from './bot/index.js';
+import { SentMediaStore } from './cache/sentMediaStore.js';
 import { loadConfig, VERSION } from './config/index.js';
 import { createPipeline } from './pipeline.js';
 import { closeSharedBrowser } from './render/x/chromiumBrowser.js';
@@ -14,7 +15,11 @@ async function main() {
   logger.info(`Config loaded (concurrency=${config.concurrency})`);
 
   const pipeline = createPipeline({ config });
-  const { start, stop } = createBot({ config, worker: pipeline });
+  const sentMedia =
+    config.sentMediaTtlDays > 0
+      ? new SentMediaStore({ path: config.sentMediaPath, ttlDays: config.sentMediaTtlDays })
+      : undefined;
+  const { start, stop } = createBot({ config, worker: pipeline, sentMedia });
 
   const shutdown = async (signal: string) => {
     logger.info(`Received ${signal}, shutting down gracefully`);

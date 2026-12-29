@@ -19,3 +19,8 @@ services:
     shm_size: '1gb'
     volumes:
       - ./cookies:/app/cookies:ro
+      # Remembers sent media across image updates.
+      - tikitoki-data:/app/data
+
+volumes:
+  tikitoki-data:

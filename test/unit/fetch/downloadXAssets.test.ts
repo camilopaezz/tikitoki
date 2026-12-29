@@ -58,6 +58,7 @@ describe('downloadXAssets', () => {
     });
     expect(assets.outer.author.avatarPath).toMatch(/avatar_outer/);
     expect(assets.quote).toBeUndefined();
+    expect(assets.incomplete).toBe(false);
   });
 
   it('uses quoted status URL for quote_of_video primary video', async () => {
@@ -124,6 +125,7 @@ describe('downloadXAssets', () => {
       probeVideoFn,
     });
 
+    expect(assets.incomplete).toBe(true);
     expect(assets.outer.author.avatarPath).toBeUndefined();
     expect(assets.quote?.author.avatarPath).toBeUndefined();
     expect(assets.quote?.images).toHaveLength(2);

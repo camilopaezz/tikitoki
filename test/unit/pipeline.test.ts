@@ -656,7 +656,11 @@ describe('createPipeline', () => {
       sourceUrl: 'https://x.com/user/status/1234567890',
     };
     fetchXPostChrome.mockResolvedValue(chrome);
-    const assets = { layoutKind: 'simple_video', primaryVideo: { path: '/v.mp4' } };
+    const assets = {
+      layoutKind: 'simple_video',
+      primaryVideo: { path: '/v.mp4' },
+      incomplete: true,
+    };
     downloadXAssets.mockResolvedValue(assets);
     renderXPost.mockResolvedValue({ outputPath: '/tmp/xrender.mp4', timings: {} });
 
@@ -671,7 +675,7 @@ describe('createPipeline', () => {
     const result = await runPipeline(job, onStage);
 
     expect(stages).toEqual(['Fetching', 'Rendering', 'Uploading']);
-    expect(result).toEqual({ outputPath: '/tmp/xrender.mp4' });
+    expect(result).toEqual({ outputPath: '/tmp/xrender.mp4', incomplete: true });
     expect(fetchXPostChrome).toHaveBeenCalledWith(
       expect.objectContaining({ statusId: '1234567890' }),
     );

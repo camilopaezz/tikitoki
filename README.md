@@ -107,7 +107,17 @@ services:
     shm_size: '1gb'
     volumes:
       - ./cookies:/app/cookies:ro
+      - tikitoki-data:/app/data
+
+volumes:
+  tikitoki-data:
 ```
+
+### Reusing sent media
+
+When someone sends a link the bot already delivered, it resends the copy Telegram has instead of downloading and rendering again. The Telegram file IDs live in `/app/data/sent-media.json`, so mount a volume there (as above) to keep them when the container is recreated. Without it the bot still works, but starts with an empty cache after each update.
+
+Entries expire after `SENT_MEDIA_TTL_DAYS` (default 30). Set it to `0` to download every time. Changing `TARGET_SIZE_MB`, `CROSSFADE_SECONDS`, or `SILENT_SLIDE_SECONDS` also makes the bot produce fresh media. To set `SENT_MEDIA_TTL_DAYS` with Compose, add it to `environment`.
 
 ### Cookies (optional but recommended)
 
