@@ -162,7 +162,12 @@ describe('self-check run', () => {
       "Process exited with code 1: ...com TRUE / TRUE 1 sessionid secret1\\n'\nWARNING: entry 'sid secret2'\nKilled",
       'Killed',
     ],
-  ])('leaves cookie values from yt-dlp warnings out of the alert %s', async (_name, text, kept) => {
+    [
+      'quoted in the ERROR line itself',
+      "Process exited with code 1: ERROR: invalid Netscape format cookies file '/c.txt': '.tiktok.com\\tFALSE\\tsessionid\\tsecret1'",
+      'Error: ERROR: invalid Netscape format cookies file',
+    ],
+  ])('leaves cookie values quoted by yt-dlp out of the alert %s', async (_name, text, kept) => {
     const { selfCheck, alert } = setup({
       targets: [TIKTOK],
       worker: async () => {

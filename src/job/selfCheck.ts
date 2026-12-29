@@ -111,10 +111,12 @@ function redact(text: string): string {
 }
 
 /**
- * Keep the actual error from process output. yt-dlp warnings can quote raw
- * cookie file lines, and a cut-off first line may be the rest of such a warning.
+ * Keep the actual error from process output, without the raw cookie file lines
+ * yt-dlp quotes in warnings and in its "invalid Netscape format" error. A
+ * cut-off first line may be the rest of such a warning.
  */
-function dropWarnings(text: string): string {
+function dropWarnings(output: string): string {
+  const text = output.replace(/(invalid Netscape format cookies file).*/g, '$1');
   const error = text.indexOf('ERROR: ');
   if (error !== -1) return text.slice(error);
   return text
