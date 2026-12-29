@@ -1,7 +1,8 @@
 import { stat } from 'node:fs/promises';
 import type { Config } from '../config/index.js';
-import { withProcessAbort } from '../process/run.js';
+import { withAbortSignal } from '../process/run.js';
 import { createLogger } from '../util/logger.js';
+import { errorText } from '../util/retry.js';
 import { type LifecycleOptions, runJobLifecycle } from './lifecycle.js';
 import type { JobMode, JobResult } from './types.js';
 
@@ -104,13 +105,25 @@ export function formatSelfCheckReport(results: SelfCheckResult[]): string {
 /** Drop URL queries, which can hold signed tokens, and local paths such as cookie files. */
 function redact(text: string): string {
   return text
+    .replace(/file:\/\/\S+/g, '[path]')
     .replace(/(https?:\/\/[^\s?#]+)[?#]\S*/g, '$1')
     .replace(/(?<![\w/:.@-])\/[^\s'",:;)]+/g, '[path]');
 }
 
+/**
+ * Keep the actual error from process output. yt-dlp warnings can quote raw
+ * cookie file lines, and a cut-off first line may be the rest of such a warning.
+ */
+function dropWarnings(text: string): string {
+  const error = text.indexOf('ERROR: ');
+  if (error !== -1) return text.slice(error);
+  return text
+    .replace(/^(Process exited with code -?\d+: )\.\.\..*/, '$1')
+    .replace(/WARNING: .*/g, '');
+}
+
 function describeError(err: unknown): string {
-  const message = redact((err instanceof Error ? err.message : String(err)).trim());
-  // yt-dlp and ffmpeg print warnings first and the actual error last.
+  const message = redact(dropWarnings(errorText(err))).trim();
   return message.length > MAX_ERROR_CHARS ? `…${message.slice(-MAX_ERROR_CHARS)}` : message;
 }
 
@@ -137,7 +150,7 @@ async function checkTarget(
   const timeout = new AbortController();
   const timer = setTimeout(() => timeout.abort(), CHECK_TIMEOUT_MS);
   try {
-    await withProcessAbort(AbortSignal.any([stopping, timeout.signal]), () =>
+    await withAbortSignal(AbortSignal.any([stopping, timeout.signal]), () =>
       runJobLifecycle({
         userId: 0,
         url,

@@ -1,6 +1,7 @@
 import { createWriteStream } from 'node:fs';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
+import { currentAbortSignal } from '../process/run.js';
 import { createLogger } from '../util/logger.js';
 import { isTransientDownloadError, withOneRetry } from '../util/retry.js';
 
@@ -26,7 +27,7 @@ async function downloadFileOnce(
   dest: string,
   opts: DownloadFileOptions,
 ): Promise<void> {
-  const response = await fetch(url, { headers: opts.headers });
+  const response = await fetch(url, { headers: opts.headers, signal: currentAbortSignal() });
   if (!response.ok) {
     throw new Error(`Failed to download ${url}: ${response.status} ${response.statusText}`);
   }

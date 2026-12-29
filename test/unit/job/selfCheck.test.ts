@@ -1,6 +1,10 @@
+import { once } from 'node:events';
 import { existsSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { downloadFile } from '../../../src/fetch/downloadFile.js';
 import {
   CHECK_TIMEOUT_MS,
   createSelfCheck,
@@ -147,6 +151,31 @@ describe('self-check run', () => {
     expect(alert.mock.calls[0][0]).not.toMatch(/secret\d/);
   });
 
+  it.each([
+    [
+      'with an ERROR line',
+      "Process exited with code 1: WARNING: skipping cookie file entry due to invalid length 1: '.tiktok.com TRUE / TRUE 1 sessionid secret1\\n'\nERROR: [TikTok] 1: blocked",
+      'Error: ERROR: [TikTok] 1: blocked',
+    ],
+    [
+      'cut off before its prefix, without an ERROR line',
+      "Process exited with code 1: ...com TRUE / TRUE 1 sessionid secret1\\n'\nWARNING: entry 'sid secret2'\nKilled",
+      'Killed',
+    ],
+  ])('leaves cookie values from yt-dlp warnings out of the alert %s', async (_name, text, kept) => {
+    const { selfCheck, alert } = setup({
+      targets: [TIKTOK],
+      worker: async () => {
+        throw new Error(text);
+      },
+    });
+
+    await selfCheck.run();
+
+    expect(alert.mock.calls[0][0]).toContain(kept);
+    expect(alert.mock.calls[0][0]).not.toMatch(/secret\d/);
+  });
+
   it('skips platforms without a link and names them in the alert', async () => {
     const worker = vi.fn().mockRejectedValue(new Error('boom'));
     const { selfCheck, alert } = setup({
@@ -198,6 +227,38 @@ describe('self-check run', () => {
     expect(activeAfterSlot).toEqual([0]);
     expect(existsSync(join(JOB_TMP_ROOT, seen.jobIds[0]))).toBe(false);
     expect(alert.mock.calls[0][0]).toContain('Step: Fetching\nError: Timed out after 300s');
+  });
+
+  it('interrupts a stalled file download', async () => {
+    const server = createServer((_req, res) => {
+      res.writeHead(200);
+      res.write('x');
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const { port } = server.address() as AddressInfo;
+    let settled = false;
+    const { selfCheck } = setup({
+      targets: [TIKTOK],
+      worker: async (job) => {
+        const result = writeOutput(job);
+        try {
+          await downloadFile(`http://127.0.0.1:${port}/a.jpg`, result.outputPath);
+        } finally {
+          settled = true;
+        }
+        return result;
+      },
+    });
+
+    const requested = once(server, 'request');
+    const run = selfCheck.run();
+    await requested;
+    selfCheck.stop();
+    await run;
+
+    expect(settled).toBe(true);
+    server.closeAllConnections();
+    server.close();
   });
 
   it('kills the active check on stop without alerting', async () => {

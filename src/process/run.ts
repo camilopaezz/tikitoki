@@ -9,9 +9,14 @@ export const PROCESS_KILL_GRACE_MS = 5_000;
 
 const abortContext = new AsyncLocalStorage<AbortSignal>();
 
-/** Run `fn` so that aborting `signal` kills its current process and blocks new ones. */
-export function withProcessAbort<T>(signal: AbortSignal, fn: () => Promise<T>): Promise<T> {
+/** Run `fn` so that aborting `signal` stops its processes and downloads and blocks new ones. */
+export function withAbortSignal<T>(signal: AbortSignal, fn: () => Promise<T>): Promise<T> {
   return abortContext.run(signal, fn);
+}
+
+/** The enclosing `withAbortSignal` signal, or undefined outside one (user jobs). */
+export function currentAbortSignal(): AbortSignal | undefined {
+  return abortContext.getStore();
 }
 
 export interface RunOptions {
@@ -96,7 +101,7 @@ export function runProcess(
 
   const timeoutMs = opts.timeoutMs !== undefined && opts.timeoutMs > 0 ? opts.timeoutMs : undefined;
 
-  const signal = abortContext.getStore();
+  const signal = currentAbortSignal();
   if (signal?.aborted) return Promise.reject(new Error(`Aborted before starting ${cmd}`));
 
   return new Promise((resolve, reject) => {
