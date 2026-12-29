@@ -149,7 +149,7 @@ async function runXRender(
     `xrender timed render=${sw.lap('render')}ms total_fetch_render=${sw.total()}ms render_detail=${JSON.stringify(renderTimings)}`,
   );
   await onStage('Uploading');
-  return { outputPath };
+  return { outputPath, incomplete: assets.incomplete };
 }
 
 async function runSticker(

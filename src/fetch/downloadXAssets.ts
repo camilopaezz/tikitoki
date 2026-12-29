@@ -52,6 +52,8 @@ export interface XPostAssets {
   };
   primaryVideo: XVideoLocal;
   quote?: XQuoteLocal;
+  /** An avatar, quote image, or poster could not be downloaded. */
+  incomplete?: boolean;
 }
 
 export interface DownloadXAssetsOptions {
@@ -97,7 +99,15 @@ function videoPageUrl(chrome: XPostChrome): string {
 export async function downloadXAssets(opts: DownloadXAssetsOptions): Promise<XPostAssets> {
   const log = opts.jobId ? createLogger({ jobId: opts.jobId }) : logger;
   const downloadVideoFn = opts.downloadVideoFn ?? downloadVideo;
-  const downloadFileFn = opts.downloadFileFn ?? downloadFile;
+  let incomplete = false;
+  const downloadFileFn: typeof downloadFile = async (url, dest) => {
+    try {
+      await (opts.downloadFileFn ?? downloadFile)(url, dest);
+    } catch (err) {
+      incomplete = true;
+      throw err;
+    }
+  };
   const probeVideoFn = opts.probeVideoFn ?? probeVideo;
 
   const chromeDir = join(opts.outDir, 'xchrome');
@@ -213,5 +223,6 @@ export async function downloadXAssets(opts: DownloadXAssetsOptions): Promise<XPo
       durationSec,
     },
     quote,
+    incomplete,
   };
 }

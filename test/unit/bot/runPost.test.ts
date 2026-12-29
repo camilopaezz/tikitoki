@@ -170,6 +170,13 @@ describe('runPost', () => {
     expect(worker).toHaveBeenCalledOnce();
   });
 
+  it('does not cache a render with missing parts', async () => {
+    worker.mockResolvedValueOnce({ outputPath: '/tmp/out.mp4', incomplete: true });
+    await run({ mode: 'xrender' });
+    await run({ mode: 'xrender' });
+    expect(worker).toHaveBeenCalledTimes(2);
+  });
+
   it('caches nothing when the upload fails', async () => {
     ctx.replyWithVideo.mockRejectedValueOnce(new Error('upload failed'));
     await expect(run()).rejects.toThrow('upload failed');

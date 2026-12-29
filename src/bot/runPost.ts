@@ -41,7 +41,7 @@ export async function runPost(opts: RunPostOptions): Promise<void> {
     onStage,
     deliver: async (result) => {
       const files = await sendResult(ctx, placeholderId, result);
-      if (store && key && files) store.set(key, files);
+      if (store && key && files && !result.incomplete) store.set(key, files);
     },
   });
 }

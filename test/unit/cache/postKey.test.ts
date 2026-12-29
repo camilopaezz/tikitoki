@@ -37,6 +37,7 @@ describe('normalizePostUrl', () => {
     'https://vt.tiktok.com/ZSabc/',
     'https://www.instagram.com/share/reel/TOKEN/',
     'https://www.instagram.com/stories/user/123/',
+    'https://www.instagram.com/reels/audio/111/',
     'https://evil-tiktok.com/@u/video/1',
   ])('does not recognize %s', (url) => {
     expect(normalizePostUrl(url)).toBeUndefined();

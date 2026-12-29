@@ -29,8 +29,8 @@ export function normalizePostUrl(url: string): string | undefined {
   }
 
   if (isInstagramUrl(url)) {
-    // Shortcodes are case-sensitive. /share/ tokens are not shortcodes.
-    const match = path.match(/^\/(?:(?!share\/)[^/]+\/)?(p|reels?)\/([\w-]+)/);
+    // Shortcodes are case-sensitive. /share/ tokens and /reels/audio/ are not posts.
+    const match = path.match(/^\/(?:(?!share\/)[^/]+\/)?(p|reels?(?!\/audio\/))\/([\w-]+)/);
     if (!match) return undefined;
     return `https://www.instagram.com/${match[1] === 'p' ? 'p' : 'reel'}/${match[2]}/`;
   }

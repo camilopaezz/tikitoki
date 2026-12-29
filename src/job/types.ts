@@ -25,6 +25,8 @@ export interface JobResult {
   media?: DownloadedMedia[];
   /** All photo paths when kind is image. One path is a single photo; 2+ is an album. */
   images?: string[];
+  /** Rendered with parts missing, so a later request should try again. */
+  incomplete?: boolean;
 }
 
 export type StageCallback = (stage: Stage) => void | Promise<void>;
