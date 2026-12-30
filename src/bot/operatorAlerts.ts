@@ -40,6 +40,7 @@ export function createOperatorAlerts({ send, botToken }: OperatorAlertsOptions) 
 
   /** Resolves early when the bot stops. */
   function wait(ms: number): Promise<void> {
+    if (stopping.signal.aborted) return Promise.resolve();
     return new Promise((resolve) => {
       const done = () => {
         clearTimeout(timer);
@@ -54,6 +55,7 @@ export function createOperatorAlerts({ send, botToken }: OperatorAlertsOptions) 
   async function deliver(message: string): Promise<void> {
     const deadline = Date.now() + MAX_TOTAL_MS;
     for (let attempt = 0; ; attempt++) {
+      const startedAfterStop = stopping.signal.aborted;
       try {
         await send(message, AbortSignal.timeout(ATTEMPT_TIMEOUT_MS));
         return;
@@ -64,13 +66,14 @@ export function createOperatorAlerts({ send, botToken }: OperatorAlertsOptions) 
         if (
           !isRetryable(err) ||
           attempt >= RETRY_DELAYS_MS.length ||
-          stopping.signal.aborted ||
+          (startedAfterStop && attempt > 0) ||
           Date.now() + delay > deadline
         ) {
           logger.error(`Failed to alert operator after ${attempt + 1} attempt(s): ${reason}`);
           return;
         }
-        logger.warn(`Operator alert not sent, retrying in ${delay / 1000}s: ${reason}`);
+        const when = stopping.signal.aborted ? 'now' : `in ${delay / 1000}s`;
+        logger.warn(`Operator alert not sent, retrying ${when}: ${reason}`);
         // Stopping cuts the wait short, which leaves one last attempt.
         await wait(delay);
       }
@@ -82,7 +85,7 @@ export function createOperatorAlerts({ send, botToken }: OperatorAlertsOptions) 
       const delivery = deliver(message).finally(() => pending.delete(delivery));
       pending.add(delivery);
     },
-    /** Stop waiting between attempts. Alerts sent from now on get a single attempt. */
+    /** Stop waiting between attempts. Alerts sent from now on get one immediate retry. */
     stop: () => stopping.abort(),
     /** Give alerts that are still being sent a moment to finish. */
     flush: async (): Promise<void> => {

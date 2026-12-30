@@ -101,6 +101,18 @@ describe('operator alerts', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it('retries an alert raised after the bot stopped once, without waiting', async () => {
+    const { send, alert, stop, flush } = setup();
+    send.mockRejectedValue(networkError());
+
+    stop();
+    alert('hello');
+    await flush();
+
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it('does not let a hanging request delay shutdown for long', async () => {
     const { send, alert, stop, flush } = setup();
     send.mockReturnValue(new Promise(() => {}));

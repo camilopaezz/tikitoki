@@ -1,5 +1,6 @@
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { HttpError } from 'grammy';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createBot } from '../../../src/bot/index.js';
 import { USAGE_MESSAGE } from '../../../src/bot/intake.js';
@@ -9,6 +10,20 @@ import { perJobDir } from '../../../src/util/tmp.js';
 
 const OPERATOR = 7;
 
+function selfCheckUpdate(chatId: number) {
+  return {
+    update_id: 1,
+    message: {
+      message_id: 1,
+      date: 0,
+      chat: { id: chatId, type: 'private' as const, first_name: 'U' },
+      from: { id: chatId, is_bot: false, first_name: 'U' },
+      text: '/selfcheck',
+      entities: [{ type: 'bot_command' as const, offset: 0, length: 10 }],
+    },
+  };
+}
+
 function setup(worker: (job: Job) => Promise<{ outputPath: string }>) {
   const { bot } = createBot({ config: loadConfig(), worker });
   bot.botInfo = { id: 1, is_bot: true, first_name: 'T', username: 'test_bot' } as never;
@@ -17,18 +32,7 @@ function setup(worker: (job: Job) => Promise<{ outputPath: string }>) {
     sent.push(payload as never);
     return { ok: true, result: {} } as never;
   });
-  const command = (chatId: number) =>
-    bot.handleUpdate({
-      update_id: 1,
-      message: {
-        message_id: 1,
-        date: 0,
-        chat: { id: chatId, type: 'private', first_name: 'U' },
-        from: { id: chatId, is_bot: false, first_name: 'U' },
-        text: '/selfcheck',
-        entities: [{ type: 'bot_command', offset: 0, length: 10 }],
-      },
-    });
+  const command = (chatId: number) => bot.handleUpdate(selfCheckUpdate(chatId));
   return { command, sent };
 }
 
@@ -76,6 +80,32 @@ describe('/selfcheck', () => {
 
     expect(sent).toHaveLength(2);
     expect(sent[1].text).toContain('OPERATOR ALERT: self-check failed for TikTok video.');
+  });
+
+  it('still sends a waiting alert when polling cannot be stopped cleanly', async () => {
+    const { bot, stop } = createBot({
+      config: loadConfig(),
+      worker: async () => {
+        throw new Error('blocked');
+      },
+    });
+    bot.botInfo = { id: 1, is_bot: true, first_name: 'T', username: 'test_bot' } as never;
+    vi.spyOn(bot, 'stop').mockRejectedValue(new HttpError('getUpdates failed', new Error('down')));
+    const alerts: string[] = [];
+    bot.api.config.use(async (_prev, _method, payload) => {
+      const { text } = payload as never as { text: string };
+      if (text.startsWith('OPERATOR ALERT')) {
+        alerts.push(text);
+        if (alerts.length === 1) throw new HttpError('sendMessage failed', new Error('down'));
+      }
+      return { ok: true, result: {} } as never;
+    });
+    await bot.handleUpdate(selfCheckUpdate(OPERATOR));
+    await vi.waitFor(() => expect(alerts).toHaveLength(1));
+
+    await stop();
+
+    expect(alerts).toHaveLength(2);
   });
 
   it('does not run for anyone else', async () => {

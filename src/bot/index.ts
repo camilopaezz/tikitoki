@@ -275,7 +275,13 @@ export function createBot(deps: BotDependencies): BotInstance {
       selfCheck.stop();
       operatorAlerts.stop();
       logger.info('Stopping bot polling');
-      await bot.stop();
+      try {
+        await bot.stop();
+      } catch (err) {
+        // grammY confirms the last update here, which fails while Telegram is
+        // unreachable. Jobs and alerts must still finish.
+        logger.warn(`Failed to stop polling cleanly: ${(err as Error).message}`);
+      }
       logger.info('Draining job slot queue');
       await slotPool.onIdle();
       logger.info('Slot queue drained');
