@@ -34,7 +34,8 @@ export interface SelfCheckOptions {
   worker: LifecycleOptions['worker'];
   /** Runs a check in the job slot pool, so it never adds to the bot's peak load. */
   runInSlot: (check: () => Promise<SelfCheckResult>) => Promise<SelfCheckResult>;
-  alert: (message: string) => Promise<void>;
+  /** Must not wait for delivery: the run counts as active until this returns. */
+  alert: (message: string) => void;
 }
 
 export function selfCheckTargets(config: Config): SelfCheckTarget[] {
@@ -211,7 +212,7 @@ export function createSelfCheck(opts: SelfCheckOptions) {
       const report = formatSelfCheckReport(results);
       if (results.some((r) => r.status === 'failed')) {
         logger.error(report);
-        await opts.alert(report);
+        opts.alert(report);
       } else {
         logger.info(report);
       }
