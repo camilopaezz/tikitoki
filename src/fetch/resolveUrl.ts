@@ -1,3 +1,4 @@
+import { currentAbortSignal } from '../process/run.js';
 import { createLogger } from '../util/logger.js';
 
 const logger = createLogger();
@@ -28,7 +29,7 @@ export async function resolveTikTokUrl(url: string, jobId?: string): Promise<Res
 
   if (isShortUrl(url)) {
     try {
-      const res = await fetch(url, { redirect: 'follow' });
+      const res = await fetch(url, { redirect: 'follow', signal: currentAbortSignal() });
       const finalUrl = res.url;
       log.debug(`Resolved ${url} -> ${finalUrl}`);
       return { url: finalUrl, isSlideshow: isPhotoUrl(finalUrl) };

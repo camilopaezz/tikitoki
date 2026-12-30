@@ -103,6 +103,12 @@ services:
       - TARGET_SIZE_MB=${TARGET_SIZE_MB:-45}
       - CROSSFADE_SECONDS=${CROSSFADE_SECONDS:-0.4}
       - SILENT_SLIDE_SECONDS=${SILENT_SLIDE_SECONDS:-3}
+      - SELF_CHECK_HOUR_UTC=${SELF_CHECK_HOUR_UTC:-12}
+      - SELF_CHECK_TIKTOK_VIDEO_URL=${SELF_CHECK_TIKTOK_VIDEO_URL-https://vt.tiktok.com/ZSx57aSxC/}
+      - SELF_CHECK_TIKTOK_SLIDESHOW_URL=${SELF_CHECK_TIKTOK_SLIDESHOW_URL-https://www.tiktok.com/@chriskuvacyt/photo/7560013468020034848}
+      - SELF_CHECK_INSTAGRAM_REEL_URL=${SELF_CHECK_INSTAGRAM_REEL_URL-https://www.instagram.com/reel/DYXQG03PTPI/}
+      - SELF_CHECK_X_VIDEO_URL=${SELF_CHECK_X_VIDEO_URL-https://x.com/i/status/2084391060336259405}
+      - SELF_CHECK_X_RENDER_URL=${SELF_CHECK_X_RENDER_URL-https://x.com/i/status/2084391060336259405}
     init: true
     shm_size: '1gb'
     volumes:
@@ -120,6 +126,12 @@ Platforms often block anonymous downloads. Export Netscape `cookies.txt` from a 
 | X | `cookies/twitter.txt` | `TWITTER_COOKIES_PATH` |
 
 Without cookies the bot still works for many public posts, but more links will fail.
+
+### Daily self-check
+
+Set `OPERATOR_CHAT_ID` and the bot downloads one known link per platform every day at `SELF_CHECK_HOUR_UTC` (default 12:00 UTC). If any fails, that chat gets one alert with the platform, the step and the error. Send `/selfcheck` from the operator chat to run it now; that also reports when everything passes.
+
+The links come from the `SELF_CHECK_*_URL` variables. Replace one if its post gets deleted, or set it to an empty value to skip that check.
 
 ## Development
 
