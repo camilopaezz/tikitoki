@@ -16,6 +16,7 @@ import {
   parseIntake,
   USAGE_MESSAGE,
 } from './intake.js';
+import { createOperatorAlerts } from './operatorAlerts.js';
 import {
   encodeCallbackData,
   modeFromAction,
@@ -56,21 +57,22 @@ export function createBot(deps: BotDependencies): BotInstance {
   const hourlyCap = new HourlyCap(config.hourlyCap);
   const pendingChoices = new PendingChoiceStore();
 
-  async function alertOperator(message: string) {
-    if (!config.operatorChatId) return;
-    try {
-      await bot.api.sendMessage(config.operatorChatId, message);
-    } catch (err) {
-      logger.error(`Failed to alert operator: ${(err as Error).message}`);
-    }
-  }
+  const operatorAlerts = createOperatorAlerts({
+    botToken: config.botToken,
+    send: async (message, signal) => {
+      if (!config.operatorChatId) return;
+      // grammY types the signal with its own polyfill, but accepts the native one.
+      const grammySignal = signal as unknown as Parameters<typeof bot.api.sendMessage>[3];
+      await bot.api.sendMessage(config.operatorChatId, message, undefined, grammySignal);
+    },
+  });
 
   const selfCheck = createSelfCheck({
     targets: selfCheckTargets(config),
     hourUtc: config.selfCheckHourUtc,
     worker,
     runInSlot: (check) => slotPool.add(check),
-    alert: alertOperator,
+    alert: operatorAlerts.alert,
   });
 
   async function startJob(opts: {
@@ -106,7 +108,7 @@ export function createBot(deps: BotDependencies): BotInstance {
         if (isOperatorAlert(err)) {
           const alert = operatorAlertMessage(err);
           logger.error(alert, { userId });
-          await alertOperator(alert);
+          operatorAlerts.alert(alert);
         }
         await editPlaceholder(ctx, placeholderId, userFacingMessage(err), chatId);
       }
@@ -127,9 +129,9 @@ export function createBot(deps: BotDependencies): BotInstance {
     // A failed run sends its own alert.
     selfCheck
       .run()
-      .then(async (results) => {
+      .then((results) => {
         if (results?.every((r) => r.status !== 'failed')) {
-          await alertOperator(formatSelfCheckReport(results));
+          operatorAlerts.alert(formatSelfCheckReport(results));
         }
       })
       .catch((err: unknown) => logger.error(`Self-check crashed: ${(err as Error).message}`));
@@ -271,11 +273,13 @@ export function createBot(deps: BotDependencies): BotInstance {
     },
     stop: async () => {
       selfCheck.stop();
+      operatorAlerts.stop();
       logger.info('Stopping bot polling');
       await bot.stop();
       logger.info('Draining job slot queue');
       await slotPool.onIdle();
       logger.info('Slot queue drained');
+      await operatorAlerts.flush();
     },
   };
 }
